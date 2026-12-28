@@ -2,7 +2,8 @@
 // from its middle, v across it (outside / left is positive), both in mm.
 // Everything is drawn from noise with the shape number of the piece, so the
 // same settings always give the same ground.
-import { isHill, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { DECK_TYPES, isFused, isHill, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { gullyOf, inSeat, logHeight, logLines, LOG_PROUD } from './offroad-logs.ts';
 import { isThing, THING_COLOURS, thingsGround } from './offroad-things.ts';
 
 /** The road the ground lies on. */
@@ -207,17 +208,40 @@ function shape(o: OffroadSettings, site: OffroadSite, list: Strand[], { s, v, e,
   return [0.5, soil, 0];
 }
 
+/** Half the length of a deck: whole logs or planks on about the middle 40 % of the road; and how wide each is. */
+export function deckOf(o: Pick<OffroadSettings, 'offroadType' | 'offroadSize'>, length: number) {
+  const each = o.offroadType === 'planks' ? o.offroadSize * 0.8 : o.offroadSize;
+  return { each, half: (max(1, floor((length * 0.4) / each)) * each) / 2 };
+}
+/** How deep the joints of a deck go, as a part of the height above the thinnest pad. */
+export const deckGroove = (o: Pick<OffroadSettings, 'offroadType' | 'offroadSize'>, body: number) => (o.offroadType === 'planks' ? min(0.4, 1.3 / body) : min(0.4, (o.offroadSize * 0.36) / body));
+
 /** What crosses the road. The bridges give only their deck here: offroad-hill.ts lifts the road under it. */
 function crossing(o: OffroadSettings, L: number, { s, v, e, u }: Spot, k: number, g: number, hill: () => number): Shape {
-  const type = o.offroadType, size = o.offroadSize, rip = g * 0.6 * noise(e / 2.2, v / 2.2, k), deck = ease((L * 0.2 - abs(s)) / 6);
+  const type = o.offroadType, size = o.offroadSize, rip = g * 0.6 * noise(e / 2.2, v / 2.2, k), wood = deckOf(o, L), deck = abs(s) < wood.half ? 1 : 0;
+  // A deck with a level slot: up a bank, over the deck and down again. On a hill the road itself goes up.
+  const loose = !isHill(o), body = max(1, o.offroadHeight - OFFROAD_SKIN), bank = loose ? ease((L / 2 - abs(s)) / max(4, L / 2 - wood.half - 3)) : 0;
   switch (type) {
-    case 'twin': return [0.5, rip * 1.5, 0];
+    case 'twin': {
+      // Two banks with broken edges, and stones on the floor of the gully between them.
+      const { gap } = gullyOf(L, o.offroadGap), d = abs(s) - gap - 2.2 * (noise(v / 8, s > 0 ? 3 : 7, k) - 0.35), c = cell(e / 5, v / 5, k + 2), stone = d < 1 && c.id > 0.35 ? dome(c.f, 0.44) * c.id : 0;
+      return [max(ease((d + 3.5) / 4.5) * (0.9 + 0.1 * noise(e / 14, v / 11, k + 1)), 0.03 + min(0.32, 1.6 / body) * stone), rip * (d > 0 ? 1.6 : 0.8), stone ? 0.8 : d < -1 ? OFFROAD_STUFF.dark : 0];
+    }
     case 'bridge': {
-      const q = wrap(s / size) * 2 - 1, id = dice(floor(s / size), 3, k);
+      const at = (s + wood.half) / size, q = wrap(at) * 2 - 1, id = dice(floor(at), 3, k);
+      if (loose) {
+        const deep = deckGroove(o, body), log = 1 - deep + deep * sqrt(max(0, 1 - q * q * 0.95)) * (0.88 + 0.12 * id);
+        return deck > 0.5 ? [log, g * 0.4 * noise(s / 0.9, v / 9, k), 0.55 + 0.45 * id] : [bank * (1 - deep * 0.35), rip, 0];
+      }
       return [0.3 + deck * 0.7 * sqrt(max(0, 1 - q * q * 0.95)) * (0.85 + 0.15 * id), deck > 0.5 ? g * 0.3 * noise(s / 0.9, v / 9, k) : rip, deck > 0.5 ? 0.55 + 0.45 * id : 0];
     }
     case 'planks': {
-      const w = size * 0.8, q = wrap(s / w), id = dice(floor(s / w), 3, k);
+      const w = wood.each, at = (s + wood.half) / w, q = wrap(at), id = dice(floor(at), 3, k), nail = min(hypot((q - 0.3) * w, u - 12), hypot((q - 0.78) * w, u - 12), hypot((q - 0.3) * w, u - 24), hypot((q - 0.78) * w, u - 24)) < 0.55;
+      if (loose) {
+        const deep = deckGroove(o, body);
+        if (deck > 0.5 && nail) return [1 - deep * 0.75, 0, OFFROAD_STUFF.steel];
+        return deck > 0.5 ? [q < 0.09 ? 1 - deep : 1 - deep * 0.3 * id, q < 0.09 ? 0 : g * 0.45 * noise(s / 0.6, v / 11, k), q < 0.09 ? OFFROAD_STUFF.dark : 0.5 + 0.5 * id] : [bank * (1 - deep * 0.5), rip, 0];
+      }
       return [0.3 + deck * (q < 0.1 ? 0.1 : 0.55 + 0.15 * id), deck > 0.5 ? g * 0.35 * noise(s / 0.6, v / 11, k) : rip, deck > 0.5 ? (q < 0.1 ? 0 : 0.5 + 0.5 * id) : 0];
     }
     case 'arch': {
@@ -251,16 +275,19 @@ export function offroadTop(p: OffroadInput, site: OffroadSite, height = offroadS
 
 /**
  * The ground of a piece. On a hill it is the relief on the risen road,
- * measured from the road surface; else the pads on the flat road.
+ * measured from the road surface; else the pads on the flat road. `bare`: a
+ * log crossing without its loose logs, as low as the seat where one lies.
  */
-export function offroadGround(p: OffroadInput, site: OffroadSite, height?: number): Ground {
+export function offroadGround(p: OffroadInput, site: OffroadSite, height?: number, bare = false): Ground {
   const o = offroadSettings(p), { length: L, half } = site, patch = o.offroadRun === 'patch', [from, to] = offroadSpan(o, L), run = to - from, middle = (from + to) / 2;
   if (isThing(o.offroadType)) return thingsGround(p, site, offroadTop(o, site, height));
   const top = offroadTop(o, site, height), list = o.offroadKind === 'wood' ? strands(o, site) : [], clear = site.gutter + o.offroadFree;
   const outerBank = offroadBankOn(p, 'outer'), innerBank = offroadBankOn(p, 'inner');
   const logs = o.offroadType === 'logs', tray = o.offroadType === 'tray';
+  const near = patch ? { ...site, length: run } : site, lines = o.offroadType === 'twin' ? logLines(p, near, top) : null;
+  const wood = DECK_TYPES.includes(o.offroadType) && !isHill(p) ? deckOf(o, near.length).half : 0;
+  const { foot, wide: slotSlope, fused } = slotTaper(p, site, top);
   // A shape in the middle of a piece is in the middle of its patch, and is drawn to fit its length.
-  const near = patch ? { ...site, length: run } : site;
   const fixed = lanesFixed(site), order = fixed ? [...site.lanes(0)].sort((a, b) => a - b) : null;
   const spot = (s: number, v: number): Spot => {
     const at = order ?? [...site.lanes(s)].sort((a, b) => a - b);
@@ -301,14 +328,44 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     // Across: down to the slot, and to the outside of the road where no side piece stands.
     const uneven = 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60);
     let side = 1;
+    // The outer logs of a crossing lie near the edge: the slope there stays beside them.
+    const rim = lines ? min(o.offroadRimWidth, max(1.5, half - max(...lines.at(0).map(abs), 0) - lines.r)) : o.offroadRimWidth;
     if (o.offroadWidth === 'strip') side = ease((clear + o.offroadStrip - u) / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven)));
-    else if (o.offroadRim === 'slope' && outside && !(v > 0 ? outerBank : innerBank)) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven));
-    const slope = o.offroadSlotSlope ? ease(0.2 + (0.8 * (u - clear)) / (o.offroadSlotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
+    else if (o.offroadRim === 'slope' && outside && !(v > 0 ? outerBank : innerBank)) side = ease((half - abs(v)) / max(0.1, rim * uneven));
+    // Both sides of a slot come down to it alike. A loose part stands on one of them, and is thicker there.
+    const least = at.strip === 0 || at.right ? foot : 0.2;
+    const slope = fused ? ease(((u - clear) / slotSlope) * (0.9 + 0.1 * noise(s / 9, 5, o.offroadSeed + 61))) : slotSlope ? ease(least + ((1 - least) * (u - clear)) / (slotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
+    // A deck keeps its height to its sides, and ends there.
+    if (abs(at.s) < wood) { h = clamp((w - lowest) / (highest - lowest), 0, 1) * (body - grain); fade = side = 1; }
     const fine = max(0, min(relief, body * 0.4));
-    return [stuff === OFFROAD_STUFF.water ? OFFROAD_SKIN : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope), stuff];
+    let high = stuff === OFFROAD_STUFF.water ? OFFROAD_SKIN : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope);
+    if (lines) {
+      // The banks stay a little under the logs that lie on them.
+      high = OFFROAD_SKIN + max(0, high - OFFROAD_SKIN) * (1 - LOG_PROUD / max(1, body));
+      if (bare) return [inSeat(lines, at.s, v) ? min(high, lines.belly) : high, stuff];
+      const log = logHeight(lines, at.s, v);
+      if (log > high) return [log, 1];
+    }
+    return [high, stuff];
   };
 }
+/**
+ * How the ground comes down to a slot: over how wide, and to which part of its
+ * height. Printed on its side, a loose part stands on that edge, so it is thick
+ * enough to stand and nothing leans out too far above it.
+ */
+export function slotTaper(p: OffroadInput, site: OffroadSite, top: number) {
+  const o = offroadSettings(p), stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), body = max(0.1, top - OFFROAD_SKIN);
+  const foot = stands && !fused ? clamp((2.4 - OFFROAD_SKIN) / body, 0.2, 0.7) : 0.2;
+  return { foot, fused, wide: stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * body) : o.offroadSlotSlope };
+}
 const lanesFixed = (site: OffroadSite) => { const a = site.lanes(-site.length / 2), b = site.lanes(0), c = site.lanes(site.length / 2); return a.every((v, i) => abs(v - b[i]) < 1e-9 && abs(v - c[i]) < 1e-9); };
+
+/**
+ * Whether the loose parts of this piece print standing on their side: only where
+ * they are straight, so that the edge they stand on is.
+ */
+export const standsOnSide = (p: OffroadInput, site: OffroadSite) => offroadSettings(p).offroadPrint === 'side' && !site.radius && lanesFixed(site);
 
 /** The two colours of a surface, and those of what lies on it. */
 export const OFFROAD_COLOURS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({

@@ -7,7 +7,7 @@
 // All things of a piece are laid out once. After that a place only looks at
 // the few things near it.
 import { offroadBankOn, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
-import { clamp, dice, ease, logRows, noise, OFFROAD_SKIN, OFFROAD_STUFF, offroadSpan, offroadStrips, type Ground, type OffroadSite } from './offroad-surface.ts';
+import { clamp, dice, ease, logRows, noise, OFFROAD_SKIN, OFFROAD_STUFF, offroadSpan, offroadStrips, slotTaper, type Ground, type OffroadSite } from './offroad-surface.ts';
 
 /** What things are made of: the number, and up to 0.99 more for its lighter colour. */
 export const THING_STUFF = Object.freeze({ bark: 20, sawn: 21, bone: 22, brick: 23, concrete: 24, rubber: 25, sack: 26, steel: 27, moss: 28, board: 29, stone: 30, wood: 31, earth: 32, sand: 33, pebble: 34 });
@@ -806,7 +806,7 @@ export function thingsGround(input: OffroadInput, site: OffroadSite, top: number
   const strip = o.offroadWidth === 'strip', slope = o.offroadRim === 'slope' && !strip, falls: [boolean, boolean] = [slope && !offroadBankOn(input, 'outer'), slope && !offroadBankOn(input, 'inner')];
   // Beside a side piece they end before the edge too: only the ground goes on down.
   const ends: [boolean, boolean] = [falls[0] || (!strip && offroadBankOn(input, 'outer')), falls[1] || (!strip && offroadBankOn(input, 'inner'))];
-  const B = top - OFFROAD_SKIN, D = min(1.25, 0.45 * B) * (o.offroadRough / 100) ** 0.62;
+  const taper = slotTaper(input, site, top), B = top - OFFROAD_SKIN, D = min(1.25, 0.45 * B) * (o.offroadRough / 100) ** 0.62;
   const plan = (s: number, v: number): [number, number] => (R ? [(R + v) * sin(s / R), (R + v) * cos(s / R) - R] : [s, v]);
   const lanesAt = (s: number) => [...site.lanes(s)].sort((a, b) => a - b), mid0 = lanesAt(0), still = [-0.5, -0.2, 0.3, 0.5].every((t) => lanesAt(t * L).every((v, i) => abs(v - mid0[i]) < 1e-9));
   const strips = (s: number) => offroadStrips(o, site, s).map(({ from: a, to: b }) => ({ from: a, to: b, ends: [ends[1] && a <= -half + 0.01, ends[0] && b >= half - 0.01] as [boolean, boolean] }));
@@ -817,7 +817,7 @@ export function thingsGround(input: OffroadInput, site: OffroadSite, top: number
   // Edges of the pads that are neither a slot nor the side of the road: half way to the next lane.
   const open = still ? offroadStrips(o, site, 0).flatMap((q) => [q.from, q.to]).filter((v) => abs(v) < half - 0.01 && mid0.every((lane) => abs(abs(v - lane) - clear) > 0.01)) : [];
   const here: Here = { s: 0, v: 0, x: 0, y: 0, u: 0, turn: 0, cut: Infinity };
-  let order = mid0, last = NaN, right = false, outside = false;
+  let order = mid0, last = NaN, right = false, outside = false, least = 0;
   const look = (s: number, v: number) => {
     if (!still && s !== last) { order = lanesAt(s); last = s; }
     let u = Infinity, n = 0;
@@ -825,7 +825,9 @@ export function thingsGround(input: OffroadInput, site: OffroadSite, top: number
     outside = n === 0 || n === order.length;
     here.s = s; here.v = v; here.u = u; here.turn = n % 2;
     if (R) { here.x = (R + v) * sin(s / R); here.y = (R + v) * cos(s / R) - R; } else { here.x = s; here.y = v; }
-    let cut = o.offroadSlotSlope ? (0.1 + (0.9 * (u - clear)) / o.offroadSlotSlope) * B : Infinity;
+    // Down to the slot: a loose part that prints standing stays thick at the edge it stands on.
+    least = taper.fused ? 0 : n === 0 || right ? taper.foot : 0.2;
+    let cut = taper.wide ? (least + ((1 - least) * (u - clear)) / taper.wide) * B : Infinity;
     const edge = (d: number) => { if (d < 2.5) cut = min(cut, (0.08 + (0.92 * d) / 2.5) * B); };
     if (outside && falls[v > 0 ? 0 : 1]) edge(half - abs(v));
     for (const q of open) edge(abs(v - q));
@@ -852,7 +854,7 @@ export function thingsGround(input: OffroadInput, site: OffroadSite, top: number
     const uneven = () => 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60);
     if (strip) { const d = clear + o.offroadStrip - u; side = ease(d / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven()))); t = min(t, (0.08 + (0.92 * max(0, d)) / 2.5) * B); }
     else if (outside && falls[v > 0 ? 0 : 1]) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven()));
-    const edge = o.offroadSlotSlope ? ease(0.2 + (0.8 * (u - clear)) / (o.offroadSlotSlope * (0.7 + 0.6 * noise(s / 9, right ? 5 : 2, o.offroadSeed + 61)))) : 1;
+    const edge = taper.wide ? ease(least + ((1 - least) * (u - clear)) / (taper.wide * (taper.fused ? 1.1 : 0.7 + 0.6 * noise(s / 9, right ? 5 : 2, o.offroadSeed + 61)))) : 1;
     h *= fade * side * edge;
     t = min(t, joint * across * side * edge + max(0, near) * 0.9);
     // Where the soil has run out, no stones stick out of it.

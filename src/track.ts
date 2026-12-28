@@ -119,7 +119,10 @@ import type { BorderSide, JointScope } from './geometry/placements.ts';
 import type { SlopeSettings } from './geometry/slope.ts';
 import type { TextureSettings } from './geometry/road-texture.ts';
 import type { OffroadSettings } from './geometry/offroad.ts';
-import { hasHoles, hasPads, isHill, validateOffroad } from './geometry/offroad.ts';
+import { hasHoles, hasPads, isFused, isHill, validateOffroad } from './geometry/offroad.ts';
+import { offroadSite } from './geometry/offroad-site.ts';
+import { standsOnSide } from './geometry/offroad-surface.ts';
+import { onLongSide } from './geometry/offroad-print.ts';
 import { addOffroadParts, validateOffroadParts, type OffroadWork } from './geometry/offroad-parts.ts';
 import { raiseHill, validateHill } from './geometry/offroad-hill.ts';
 import type { ScrewPack } from './geometry/screw-clip.ts';
@@ -1103,7 +1106,7 @@ export function buildTrack(
   // A climb that stands on a solid base is one solid piece: no hollow underside.
   const p = couponStation !== undefined || samplePath ? given
     : isHill(given) ? { ...given, hollow: false, roadTexture: 'none', borderSegments: 1 }
-    : slopeFilled(given) ? { ...given, hollow: false } : given;
+    : slopeFilled(given) || (isFused(given) && standsOnSide(given, offroadSite(given))) ? { ...given, hollow: false } : given;
   const grid = validateTrack(p);
   const work: JointWorkshop = new SolidWorkshop(wasm);
   work.planning = planning;
@@ -1258,6 +1261,7 @@ export function buildTrack(
       }
     }
     // A hill is bent the same way, and gets its logs and railings here.
+    if (isFused(p) && standsOnSide(p, offroadSite(p))) for (const part of results) if (part.role === 'road') onLongSide(part as Parameters<typeof onLongSide>[0]);
     if (isHill(p) && couponStation === undefined && !samplePath) raiseHill(work, p, results, planning);
     // Pins and caps stay flat, whatever the road does.
     if (offroad) results.push(...offroad.small);

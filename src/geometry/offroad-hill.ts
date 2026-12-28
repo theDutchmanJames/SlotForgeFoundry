@@ -9,19 +9,20 @@
 // solid base and prints as it lies, without supports.
 //
 //   road    rolling road: one wave, or more on a long piece
-//   twin    a gully with two logs in each lane; the slot crosses it on a beam
-//   bridge, planks   a deck on a level top, with loose railings
-//   arch    a humpback stone bridge, with loose low walls
+//   bridge, planks   a deck on a level top, open below, with loose railings
+//   arch    a humpback stone bridge with one or more arches, and loose low walls
 //   crest   a rally crest: a longer way up than down
 import type { Manifold, Ring, Vec2 } from '../types.ts';
-import { laneOffsetAt } from '../lane-adjustment.ts';
-import { isHill, OFFROAD_DEFAULTS, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { isHill, offroadBankOn, OFFROAD_DEFAULTS, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { offroadSite, type OffroadRoad } from './offroad-site.ts';
-import { clamp, dice, ease, noise, offroadGround, offroadStrips, OFFROAD_SKIN, type OffroadSite } from './offroad-surface.ts';
+import { clamp, deckOf, dice, ease, noise, offroadGround, offroadSpan, offroadStrips, OFFROAD_SKIN, type OffroadSite } from './offroad-surface.ts';
+import { onLongSide } from './offroad-print.ts';
 import { SLOPE_MIN_RADIUS } from './slope.ts';
 import type { SolidWorkshop } from './solids.ts';
 
-const { min, max, abs, floor, ceil, round, hypot, sin, cos, PI } = Math;
+const { min, max, abs, floor, ceil, round, hypot, sin, cos, sqrt, PI } = Math;
+/** How fine the relief on a hill is drawn, mm. */
+const OFFROAD_MESH_STEP: Readonly<Record<string, number>> = Object.freeze({ draft: 0.8, fine: 0.4, extra: 0.3 });
 
 // ---- the curve of the road ----
 
@@ -43,7 +44,7 @@ const curveOf = (p: OffroadInput): Curve => {
 /** Half the length of the level top, mm. The deck of a bridge is drawn on the middle 40 % (offroad-surface.ts). */
 export function hillTop(p: OffroadInput, length: number) {
   const type = curveOf(p).offroadType;
-  return DECKS.includes(type) ? length * 0.2 : type === 'twin' ? min(length * 0.2, 34) : 0;
+  return DECKS.includes(type) ? length * 0.2 : 0;
 }
 /** From 0 to 1 on two arcs that meet half way: the widest curve for the dip and the top alike. And how steep it is there. */
 function arcs(t: number): Vec2 {
@@ -117,7 +118,7 @@ export function hillRelief(p: OffroadInput, site: OffroadSite): (s: number, v: n
 // ---- what cannot be made ----
 
 /** The shortest road a hill of this type fits on, mm. */
-export const hillLeast = (p: OffroadInput) => (curveOf(p).offroadType === 'twin' ? 100 : 50);
+export const hillLeast = (_p: OffroadInput) => 50;
 /** The tightest top a hill gets on a short piece that only follows the rule of its pack. */
 const SHORT_RADIUS = 40;
 /** The hill of a pack on a road of this length, mm: lower on a short one, and 0 where even the lowest is too sharp. */
@@ -137,25 +138,19 @@ export interface HillPiece extends OffroadRoad, Partial<OffroadSettings> {
   roadKerbSide?: string;
   kerbEdge?: string;
 }
-const fmt = (v: number) => String(Number(v.toFixed(1)));
 /** Down to here the road is bent square to its surface; below it goes straight down. */
 const bentDepth = (p: HillPiece) => min(p.height, p.slotDepth + max(p.wall, 1));
-const LOG_FLAT = 0.66; // of its radius, from the middle of a log down to its flat underside: no overhang past 42°
-const LOG_PROUD = 0.8; // the top of the logs above the road, as high as the ground around them
-const LOG_SEAT = 10; // each end lies this far on the bank
-const GULLY_FLOOR = 2.5;
 /** Half a beam under a slot: the braid, and a wall beside it. */
-const beamHalf = (p: HillPiece) => offroadSite(p).gutter + 1.2;
 const RAIL = 2.4;
-const railed = (o: OffroadSettings) => o.offroadRails && [...DECKS, 'arch'].includes(o.offroadType);
+export const railed = (o: OffroadSettings) => o.offroadRails && [...DECKS, 'arch'].includes(o.offroadType);
 const bordered = (p: HillPiece, side: number) => p.borderSide === 'both' || p.borderSide === (side > 0 ? 'outer' : 'inner');
 /** How far a railing reaches in over the road: half of it hangs outside, unless a border is there. */
-const railInset = (p: HillPiece, side: number) => (bordered(p, side) ? RAIL : RAIL / 2);
+const railInset = (p: HillPiece, side: number) => (bordered(p, side) || offroadBankOn(p, side > 0 ? 'outer' : 'inner') ? RAIL : RAIL / 2);
 
 export function validateHill(p: HillPiece) {
   if (!isHill(p)) return;
-  const o = offroadSettings(p), { length } = p, site = offroadSite(p), top = p.height + o.offroadHill, shortest = hillLeast(o);
-  if (length < shortest) throw Error((o.offroadType === 'twin' ? 'Twin logs need' : 'A hill needs') + ' a road at least ' + shortest + ' mm long.');
+  const o = offroadSettings(p), { length } = p, site = offroadSite(p), shortest = hillLeast(o);
+  if (length < shortest) throw Error('A hill needs a road at least ' + shortest + ' mm long.');
   if ((p.tracksideSide ?? 'none') !== 'none')
     throw Error('A hill cannot have trackside accessories yet. Set Trackside → Which side of the road to None for this piece.');
   if ([p.whiteLineRoad, p.whiteLineBorder, p.roadCentreLine, p.roadKerbSide].some((v) => (v ?? 'none') !== 'none') ||
@@ -170,12 +165,6 @@ export function validateHill(p: HillPiece) {
   if (crest < need) {
     const lower = floor(((o.offroadHill * crest) / need) * 10) / 10;
     throw Error('The hill is too sharp for the slot to follow. ' + (lower >= 2 ? 'Make it at most ' + lower + ' mm high, or the' : 'Make the') + ' piece longer.');
-  }
-  if (o.offroadType === 'twin') {
-    const thick = floor(((top + LOG_PROUD - GULLY_FLOOR - 0.5) / (1 + LOG_FLAT)) * 20) / 10;
-    if (o.offroadSize > thick) throw Error('Logs this thick do not fit in the gully. Make them at most ' + fmt(thick) + ' mm thick, or the hill higher.');
-    const near = 2 * (beamHalf(p) + 0.3 + 4) - o.offroadSize;
-    if (o.offroadTrack < near) throw Error('The logs would lie against the slot. Set the distance between the wheels to at least ' + fmt(ceil(near)) + ' mm.');
   }
   if (railed(o)) {
     const lanes = [0, 0.25, 0.5, 0.75, 1].flatMap((t) => site.lanes((t - 0.5) * length));
@@ -201,16 +190,6 @@ interface HillResult {
 function fromSide(work: SolidWorkshop, outline: Ring[], y0: number, y1: number) {
   const face = work.own(new work.wasm.CrossSection(outline, 'NonZero'));
   return work.own(work.own(work.own(face.extrude(y1 - y0)).rotate([90, 0, 0])).translate([0, y1, 0]));
-}
-/** An outline seen from the end (across the road, up), run along the road from x0 to x1. `move` shifts a point sideways. */
-function fromEnd(work: SolidWorkshop, outline: Ring, x0: number, x1: number, move: (x: number, y: number, z: number) => Vec2, step = 2) {
-  const face = work.own(new work.wasm.CrossSection([outline], 'NonZero'));
-  return work.own(work.own(face.extrude(x1 - x0, max(1, ceil((x1 - x0) / step)))).warp((v) => {
-    const x = x0 + v[2], [y, z] = move(x, v[0], v[1]);
-    v[0] = x;
-    v[1] = y;
-    v[2] = z;
-  }));
 }
 const box = (x0: number, x1: number, z0: number, z1: number): Ring => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 
@@ -241,12 +220,14 @@ export function raiseHill<R extends HillResult>(work: SolidWorkshop, p: HillPiec
       v[2] *= z + 0.2;
     }));
     part.solid = work.union([part.solid, base]);
-    if (part.role !== 'road') continue;
+    if (o.offroadPrint === 'side') onLongSide(part);
+    if (part.role !== 'road') { part.solid = openUnder(work, p, part.solid, 2 * p.width); continue; }
     const relief = reliefOn(work, p, o, flat, lay, planning);
     if (relief.length) part.solid = work.union([part.solid, ...relief]);
-    if (type === 'twin') part.solid = twinLogs(work, p, o, part.solid, loose, planning);
-    if (type === 'arch') part.solid = blindArch(work, p, o, part.solid);
-    if (railed(o)) part.solid = railings(work, p, o, part.solid, (x) => height + lift(x)[0], loose);
+    const surface = (x: number) => height + lift(x)[0];
+    part.solid = openUnder(work, p, part.solid, p.width);
+    if (type === 'arch') part.solid = stoneSides(work, p, o, part.solid, surface);
+    if (railed(o)) part.solid = work.cut(part.solid, railings(work, p, o, surface, loose));
     // On the plan it is as long as a flat piece; a raised end is higher by the hill.
     if (part.plannerStrip && o.offroadHillPart !== 'whole') {
       const port = part.plannerStrip.ports[o.offroadHillPart === 'up' ? 1 : 0];
@@ -258,8 +239,8 @@ export function raiseHill<R extends HillResult>(work: SolidWorkshop, p: HillPiec
 
 /** The relief as a sheet on the risen road, between the slots: rooted 0.35 mm in it. */
 function reliefOn(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, flat: Manifold, lay: (x: number, z: number) => Vec2, planning: boolean) {
-  const site = offroadSite(p), ground = hillRelief(o, site), { length: L, half } = site, step = planning ? 1.6 : 0.8, n = ceil(L / step), out: Manifold[] = [];
-  const limit = (v: number) => (railed(o) ? clamp(v, -half + railInset(p, -1) + 0.3, half - railInset(p, 1) - 0.3) : v);
+  const site = offroadSite(p), ground = hillRelief(o, site), { length: L, half } = site, step = planning ? 1.6 : OFFROAD_MESH_STEP[o.offroadDetail] ?? 0.4, n = ceil(L / step), out: Manifold[] = [];
+  const [low, high] = railed(o) ? [-half + railInset(p, -1) + 0.3, half - railInset(p, 1) - 0.3] : [-half, half], limit = (v: number) => clamp(v, low, high);
   const rows = Array.from({ length: n + 1 }, (_, i) => { const s = L * (i / n - 0.5); return { s, strips: offroadStrips(o, site, s) }; });
   // Where lanes shift, a strip can become too narrow and end: each run with the same strips is a sheet of its own.
   for (let a = 0; a < n; ) {
@@ -302,88 +283,79 @@ function reliefOn(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, flat: M
   return out.map((sheet) => work.and(sheet, road));
 }
 
-/** The gully between two banks, a beam with the slot for each lane, and two logs beside it. */
-function twinLogs(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, road: Manifold, loose: HillResult[], planning: boolean) {
-  const site = offroadSite(p), { length: L, half } = site, top = p.height + o.offroadHill, k = o.offroadSeed * 13;
-  const edge = hillTop(o, L), gap = edge - LOG_SEAT - 2, r = o.offroadSize / 2, b = beamHalf(p);
-  const lane = (i: number) => (x: number) => laneOffsetAt(p, i, clamp(x / L + 0.5, 0, 1)), lanes = Array.from({ length: p.lanes }, (_, i) => lane(i));
-  const foot = max(gap * 0.5, gap - (top - GULLY_FLOOR) * 0.5);
-  const gully = work.own(work.own(fromSide(work, [[[-foot, GULLY_FLOOR], [foot, GULLY_FLOOR], [gap, top], [gap, top + 6], [-gap, top + 6], [-gap, top]]], -half - 1, half + 1).refineToLength(2.5)).warp((v) => {
-    const [x, y, z] = v;
-    // Uneven banks, never undercut; and an uneven floor.
-    v[0] = x - (x / gap) * 2 * noise(y / 9 + (x > 0 ? 50 : 0), z / 7, k);
-    if (z < GULLY_FLOOR + 0.01) v[2] = z + 1.2 * noise(x / 4, y / 4, k + 1);
-  }));
-  // The beam: straight beside slot and braid, then narrower at 45° to a keel with a wider foot.
-  const slot = top - p.slotDepth - max(p.wall, 1.6), keel = min(b, 2.5), waist = slot - (b - keel) / 0.95, flare = GULLY_FLOOR + 3;
-  const side: Vec2[] = [[b, top + 9], [b, slot], [keel, waist]];
-  if (waist > flare) side.push([keel, flare], [keel + 3, GULLY_FLOOR]);
-  side.push([side.at(-1)![0], min(waist, 0) - 1]);
-  const beam: Ring = [...side.map(([y, z]): Vec2 => [-y, z]), ...side.reverse()];
-  const beams = lanes.map((at) => fromEnd(work, beam, -edge, edge, (x, y, z) => [y + at(x), z]));
-  const clear = (extra: number) => lanes.map((at) => fromEnd(work, box(-b - extra, b + extra, -1, top + 9), -edge, edge, (x, y, z) => [y + at(x), z]));
-  // The logs, each in a seat in both banks.
-  const middle = top + LOG_PROUD - r, flatAt = middle - LOG_FLAT * r, turn = Math.asin(LOG_FLAT), reach = gap + LOG_SEAT;
-  const outline: Ring = Array.from({ length: 41 }, (_, i) => { const a = -turn + ((PI + 2 * turn) * i) / 40; return [r * cos(a), r * sin(a)]; });
-  const places = lanes.flatMap((at, i) => [-1, 1].map((q) => ({ at: (x: number) => at(x) + (q * o.offroadTrack) / 2, id: 2 * i + max(0, q) })));
-  const logs = places.map(({ at, id }) => fromEnd(work, outline, -reach, reach, (x, y, z) => {
-    let less = 0;
-    if (z > -LOG_FLAT * r + 0.01) {
-      const a = Math.atan2(z, y), rope = o.offroadRails ? min(...[-0.72, 0, 0.72].map((f) => abs(x - f * gap))) : 9;
-      // Bark; and a lashing sunk into it, as high as the bark is.
-      less = rope < 1.6 ? 0.12 + 0.12 * sin(a * 9 + x * 3) : rope < 2.3 ? 0.5 : 0.35 * noise(a * r * 0.9, x / 9, k + 5 + id);
-    }
-    const f = 1 - min(less, r * 0.15) / r;
-    return [at(x) + y * f, middle + (less ? max(-LOG_FLAT * r, z * f) : z)];
-  }, planning ? 2 : 0.7));
-  const wide = places.map(({ at }) => ({ at, a: -r - 0.2, b: r + 0.2 })).sort((q, s) => q.at(0) - s.at(0));
-  // Two seats with next to nothing between them become one.
-  wide.forEach((q, i) => { const next = wide[i + 1], room = next && next.at(0) + next.a - q.at(0) - q.b; if (next && room > -0.05 && room < 1.2) { q.b += room / 2 + 0.05; next.a -= room / 2 + 0.05; } });
-  const seats = wide.map(({ at, a, b: c }) => fromEnd(work, box(a, c, flatAt, top + 9), -reach - 0.2, reach + 0.2, (x, y, z) => [y + at(x), z]));
-  const cleared = work.cut(road, [work.cut(gully, beams), work.cut(work.union(seats), clear(0))]);
-  const wood = work.and(work.cut(work.union(logs), clear(0.3)), fromSide(work, [box(-L, L, -1, top + 9)], -half, half));
-  wood.decompose().map((log) => work.own(log)).map((solid) => ({ solid, ...solid.boundingBox() }))
-    .filter((log) => log.max[1] - log.min[1] >= min(3, r)).sort((q, s) => q.min[1] - s.min[1])
-    .forEach(({ solid }, i) => loose.push({ id: 'offroad-log-' + (i + 1), name: 'Log ' + (i + 1), role: 'offroad', solid }));
-  return cleared;
+/** An opening under a bridge: its middle along the road, half its width, and its height in the middle. */
+export interface Opening { x: number; half: number; high: number; arch: boolean }
+/**
+ * The openings under a bridge, from side to side: arches under stone, and one
+ * wide opening under a deck. They stay under the slot and its floor. Printed
+ * flat, an opening is never wider than a round arch, which holds itself up.
+ */
+export function bridgeOpenings(p: HillPiece): Opening[] {
+  const o = offroadSettings(p), { length: L } = p, deck = DECKS.includes(o.offroadType);
+  if (!isHill(p) || o.offroadOpen !== 'open' || !(deck || o.offroadType === 'arch')) return [];
+  const roof = p.slotDepth + max(p.wall, 1.6) + 0.4, lift = (x: number) => hillCurve(o, L, clamp(x + L / 2, 0, L))[0], room = (x: number) => p.height + lift(x) - roof;
+  const lead = L / 2 - HILL_LEAD - 4, reach = deck ? min(L * 0.2 - 3, lead) : min(L * 0.3, lead);
+  const from = o.offroadHillPart === 'down' ? -lead : -reach, to = o.offroadHillPart === 'up' ? lead : reach, side = o.offroadPrint === 'side';
+  const wide = to - from, most = side ? (deck ? 1 : o.offroadArches) : max(o.offroadArches, deck ? floor(wide / 26) : 1), n = min(most, max(1, floor((wide + 4) / 14)));
+  return Array.from({ length: n }, (_, i): Opening => {
+    const pitch = wide / n, x = from + (i + 0.5) * pitch, arch = !(deck && side);
+    let half = (pitch - (n > 1 ? 5 : 0)) / 2;
+    if (arch) half = min(half, side ? 24 : max(0, room(x)));
+    let high = min(room(x), arch ? half * 1.15 : 99);
+    // The road slopes: the opening keeps clear of the slot all along.
+    for (let t = -1; t <= 1; t += 0.1) { const shape = arch ? sqrt(max(0, 1 - t * t)) : 1; if (shape > 0.1) high = min(high, room(x + t * half) / shape); }
+    return { x, half, high, arch };
+  }).filter(({ half, high }) => half >= 4 && high >= 3);
 }
+const openingRing = ({ x, half, high, arch }: Opening, more = 0): Ring => arch
+  ? [...Array.from({ length: 49 }, (_, i): Vec2 => [x + (half + more) * cos((PI * i) / 48), (high + more) * sin((PI * i) / 48)]), [x - half - more, -1], [x + half + more, -1]]
+  : [[x - half - more, -1], [x + half + more, -1], [x + half + more - min(3, high / 2), high + more], [x - half - more + min(3, high / 2), high + more]];
+/** The openings under a bridge, right through the road and its borders. */
+const openUnder = (work: SolidWorkshop, p: HillPiece, solid: Manifold, reach: number) =>
+  work.cut(solid, bridgeOpenings(p).map((q) => fromSide(work, [openingRing(q)], -reach, reach)));
 
-/** An arch in the side of a stone bridge, only drawn: 1.6 mm deep, with a sloped inside, so that it prints. */
-function blindArch(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, road: Manifold) {
-  const { length: L } = p, half = p.width / 2, r = min(L * 0.24, p.height + o.offroadHill - 7), end = L / 2 - HILL_LEAD - 6 - r;
-  if (r < 5 || end < 0) return road;
-  const x = o.offroadHillPart === 'up' ? end : o.offroadHillPart === 'down' ? -end : 0, cuts: Manifold[] = [];
-  const arch: Ring = [...Array.from({ length: 41 }, (_, i): Vec2 => [r * cos((PI * i) / 40), r * sin((PI * i) / 40)]), [-r, -1], [r, -1]];
-  const tool = work.own(new work.wasm.CrossSection([arch], 'NonZero')), joint = work.own(work.wasm.Manifold.hull([
-    // A joint between two stones: a groove that runs out at both ends, so nothing in it hangs over.
-    [-2.4, 0, 0], [2.4, 0, 0], [-1.2, 0.45, 0], [1.2, 0.45, 0], [-1.2, -0.45, 0], [1.2, -0.45, 0], [-1.2, 0, 0.55], [1.2, 0, 0.55], [-1.2, 0, -0.55], [1.2, 0, -0.55],
-  ]));
-  for (const side of [-1, 1]) {
-    if (bordered(p, side)) continue;
-    // Drawn from outside in, and smaller inside.
-    const q = work.own(work.own(tool.extrude(1.7, 0, 0, [1 - 1.8 / r, 1 - 1.8 / r])).rotate([90, 0, 0]));
-    cuts.push(work.own((side > 0 ? q : work.own(q.mirror([0, 1, 0]))).translate([x, side * (half + 0.1), 0])));
-    // The stones of the arch.
-    const n = max(5, 2 * round((PI * r) / 10) + 1);
-    for (let i = 0; i <= n; i++) {
-      const a = (PI * i) / n;
-      if (i && i < n) cuts.push(work.own(work.own(joint.rotate([0, (-a * 180) / PI, 0])).translate([x + (r + 3.2) * cos(a), side * half, (r + 3.2) * sin(a)])));
-    }
+/** The sides of a stone bridge: rows of cut stone, and a ring of wedge stones round every arch. */
+function stoneSides(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, road: Manifold, surface: (x: number) => number) {
+  const { length: L } = p, half = p.width / 2, open = bridgeOpenings(p), k = o.offroadSeed * 11, wide = 0.55, row = 4.6, ring = 4.4, deep = 0.7, lines: Ring[] = [];
+  const own = <T extends { delete(): void }>(x: T) => work.own(x), flat = (rings: Ring[]) => own(new work.wasm.CrossSection(rings, 'NonZero'));
+  const top = surface(0) + p.height;
+  for (let j = 0; j * row < top; j++) {
+    const z = j * row + 1.2 + 0.5 * dice(j, 1, k);
+    lines.push(box(-L / 2 + 3, L / 2 - 3, z, z + wide));
+    for (let x = -L / 2 + 4 + 5 * dice(j, 2, k), i = 0; x < L / 2 - 4; i++, x += 7 + 6 * dice(j, 3 + i, k)) lines.push(box(x, x + wide, z, z + row + 0.4));
   }
+  // Nothing of it right under the road, at the ends, or in the rings.
+  const under: Ring = [...Array.from({ length: 61 }, (_, i): Vec2 => { const x = (L / 2 - 3) * (i / 30 - 1); return [x, surface(x) - 1.6]; }), [L / 2 - 3, 0.6], [-L / 2 + 3, 0.6]];
+  let drawn = own(flat(lines).intersect(flat([under])));
+  if (open.length) {
+    drawn = own(drawn.subtract(flat(open.map((q) => openingRing(q, ring)))));
+    const wedges = open.flatMap((q) => { const n = max(7, 2 * round((PI * (q.half + q.high)) / 2 / 9) + 1); return Array.from({ length: n - 1 }, (_, i): Ring => {
+      const a = (PI * (i + 1)) / n, c = cos(a), s = sin(a), w = wide / 2, at = (m: number, side: number): Vec2 => [q.x + (q.half + m) * c - side * w * s, (q.high + m) * s + side * w * c];
+      return [at(-0.5, -1), at(ring, -1), at(ring, 1), at(-0.5, 1)];
+    }); });
+    const outside = flat(open.map((q) => openingRing(q, ring + wide))), inside = flat(open.map((q) => openingRing(q, ring)));
+    drawn = own(work.wasm.CrossSection.union([drawn, flat(wedges), own(own(outside.subtract(inside)).intersect(flat([under])))]));
+  }
+  const tool = own(own(drawn.extrude(deep + 0.5)).rotate([90, 0, 0])), cuts: Manifold[] = [];
+  for (const side of [-1, 1]) if (!bordered(p, side)) cuts.push(own(tool.translate([0, side > 0 ? half + 0.5 : -half + deep, 0])));
   return work.cut(road, cuts);
 }
 
 /** Railings of a deck, or the low walls of a stone bridge: flat parts whose feet drop into notches in the edge of the road. */
-function railings(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, road: Manifold, surface: (x: number) => number, loose: HillResult[]) {
+export function railings(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, surface: (x: number) => number, loose: HillResult[], { floor = 0, sides = [-1, 1] }: { floor?: number; sides?: readonly number[] } = {}) {
   const { length: L } = p, half = p.width / 2, wall = o.offroadType === 'arch', k = o.offroadSeed * 7, cuts: Manifold[] = [];
-  let a = -L * (wall ? 0.36 : 0.2) + 1, b = -a;
+  let a = wall ? 1 - L * 0.36 : 1 - deckOf(o, offroadSpan(p, L)[1] - offroadSpan(p, L)[0]).half, b = -a;
+  const middle = wall || isHill(p) ? 0 : (offroadSpan(p, L)[0] + offroadSpan(p, L)[1]) / 2;
+  a += middle;
+  b += middle;
   // A bridge over two pieces: its walls run on to the raised joint.
   if (wall && o.offroadHillPart === 'up') b = L / 2 - 0.2;
   if (wall && o.offroadHillPart === 'down') a = -L / 2 + 0.2;
   const foot = wall ? 5 : 3.4, n = max(2, round((b - a) / (wall ? 32 : 24)) + 1), feet = Array.from({ length: n }, (_, i) => a + 3 + ((b - a - 6) * i) / (n - 1));
-  const drop = (x: number) => min(wall ? 6 : 8, surface(x) - 1.5);
+  const drop = (x: number) => min(wall ? 6 : 8, surface(x) - floor - 1.5);
   const band = (at: Vec2[], h: number): Ring => [...at.map(([x, z]): Vec2 => [x, z - h]), ...at.slice().reverse().map(([x, z]): Vec2 => [x, z + h])];
-  [-1, 1].forEach((side, number) => {
+  sides.forEach((side) => {
+    const number = side > 0 ? 1 : 0;
     const inner = half - railInset(p, side), y0 = min(side * inner, side * (inner + RAIL)), y1 = y0 + RAIL;
     const shape: Ring[] = feet.map((x) => box(x - foot / 2, x + foot / 2, surface(x) - drop(x), surface(x) + (wall ? 3 : 15)));
     const joints: Manifold[] = [];
@@ -415,7 +387,7 @@ function railings(work: SolidWorkshop, p: HillPiece, o: OffroadSettings, road: M
       side > 0 ? inner - 0.1 : -half - 1, side > 0 ? half + 1 : -inner + 0.1));
     loose.push(lyingDown({ id: 'offroad-rail-' + (number + 1), name: (wall ? 'Low wall ' : o.offroadType === 'planks' ? 'Rope railing ' : 'Railing ') + (number + 1), role: 'offroad', solid: whole }, side));
   });
-  return work.cut(road, cuts);
+  return cuts;
 }
 /** A railing prints on its flat inner side, however the piece itself lies. */
 function lyingDown(part: HillResult, side: number): HillResult {

@@ -99,7 +99,7 @@ export const NEW_PACK_STEPS: readonly PackStep[] = Object.freeze([
     icon: 'sweep',
     title: 'Off-road',
     subtitle: 'Dunes, rocks, mud and hills',
-    hint: 'Loose surfaces to drive over, beside the slot of the straights and corners, or a hill in every straight. Special pieces, sloped pieces and starting grids keep a flat road, and so do corners when the straights are hills.',
+    hint: 'Loose surfaces to drive over, beside the slot of the straights and corners, or a hill in every straight. Special pieces, sloped pieces, end stops and starting grids keep a flat road, and so do corners when the straights are hills.',
   },
   {
     key: 'trackside',
@@ -356,6 +356,7 @@ export function offroadControls(p: Partial<PackOffroad>) {
           choice('offroadHold', 'Held by', s.offroadHold, OFFROAD_CHOICES.offroadHold)) +
       group('data-offroad-hill', hill,
         field('offroadHill', 'How far the road rises', s.offroadHill, 'mm', offroadLimits('offroadHill'))) +
+      group('data-offroad-any', hasOffroad(s), choice('offroadPrint', 'How it prints', s.offroadPrint, OFFROAD_CHOICES.offroadPrint)) +
       '<p class="hint">For everything else, set up one piece in Track Set and give its off-road surface to the pack rules.</p>',
     true,
   );
@@ -373,6 +374,7 @@ export function syncOffroadControls(form: HTMLFormElement, chosen = false) {
   }
   form.querySelector<HTMLElement>('[data-offroad-pads]')!.hidden = surface === 'none' || hill;
   form.querySelector<HTMLElement>('[data-offroad-hill]')!.hidden = !hill;
+  form.querySelector<HTMLElement>('[data-offroad-any]')!.hidden = surface === 'none';
 }
 /** The off-road surface as the form has it, over the settings the pack had. */
 export function readOffroadFields(form: HTMLFormElement, previous: Partial<PackOffroad>) {
@@ -382,6 +384,7 @@ export function readOffroadFields(form: HTMLFormElement, previous: Partial<PackO
     offroadHeight: e.offroadHeight.valueAsNumber,
     offroadHill: e.offroadHill.valueAsNumber,
     offroadHold: e.offroadHold.value,
+    offroadPrint: e.offroadPrint.value,
   });
 }
 

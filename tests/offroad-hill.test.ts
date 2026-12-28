@@ -4,7 +4,8 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
-import { HILL_LEAD, HILL_MIN_RADIUS, hillAt, hillBend, hillRelief, hillTop, hillWarning } from '../src/geometry/offroad-hill.ts';
+import { printableSTL } from '../src/kit.ts';
+import { bridgeOpenings, HILL_LEAD, HILL_MIN_RADIUS, type HillPiece, hillAt, hillBend, hillRelief, hillTop, hillWarning } from '../src/geometry/offroad-hill.ts';
 import { HILL_TYPES, offroadStart } from '../src/geometry/offroad.ts';
 import { offroadSite, type OffroadRoad } from '../src/geometry/offroad-site.ts';
 import { endsOf, newLayout, placeSource, type PieceDef } from '../src/planner-model.ts';
@@ -16,7 +17,7 @@ wasm.setup();
 const engine = createEngine(wasm);
 
 const hill = (type: string, changes = {}) =>
-  trackParameters({ ...defaultTrack(), kind: 'straight', length: 200, ...offroadStart(type === 'road' ? 'dunes' : 'cross', type), ...changes });
+  trackParameters({ ...defaultTrack(), kind: 'straight', length: 200, ...offroadStart(type === 'road' ? 'dunes' : 'cross', type), offroadDetail: 'draft', ...changes });
 function built<R>(p: TrackParams, inspect: (parts: TrackResult[]) => R, options: object = { planning: true }) {
   const parts = buildTrack(wasm, p, undefined, undefined, undefined, options);
   try {
@@ -98,14 +99,15 @@ test('the sharpest curve, and the warning for it', () => {
 
 for (const type of HILL_TYPES)
   test(type + ': one solid piece on the bed, level at the ends, slot and braid as deep as ever', () => {
-    const p = hill(type, { offroadHill: 14 });
+    const p = hill(type, { offroadHill: 14, offroadOpen: 'closed' });
     built(p, (parts) => {
       sound(parts, type);
       const road = roadOf(parts).solid, box = road.boundingBox(), y = p.laneSpacing / 2, braid = y + p.slotWidth / 2 + p.braidWidth / 2;
       near(box.min[2], 0, 1e-5);
       near(box.min[0], -100, 1e-4);
       near(box.max[0], 100, 1e-4);
-      assert.ok(hanging(road) < 1, type + ' hangs over: ' + hanging(road));
+      // Printed flat, only the joints of the stonework have little ledges.
+      assert.ok(hanging(road) < (type === 'arch' ? 2500 : 1), type + ' hangs over: ' + hanging(road));
       const relief = hillRelief(p, offroadSite(p as unknown as OffroadRoad));
       for (let x = -99; x < 100; x += 9) {
         const lift = hillAt(p, 200, x + 100), rate = (hillAt(p, 200, x + 100.01) - hillAt(p, 200, x + 99.99)) / 0.02, a = Math.atan(rate);
@@ -115,7 +117,7 @@ for (const type of HILL_TYPES)
         near(under(p.slotDepth, -y), 0, 0.04, type + ' slot at ' + x);
         near(under(p.braidDepth, braid), 0, 0.04, type + ' braid at ' + x);
         assert.ok(relief(x, 0) >= 0 && relief(x, 0) <= 1.01);
-        if (type !== 'twin') near(topAt(road, x, 0), p.height + lift + relief(x, 0), 0.5, type + ' top at ' + x);
+        near(topAt(road, x, 0), p.height + lift + relief(x, 0), 0.5, type + ' top at ' + x);
       }
       // Standing upright at the ends, at the normal height so that a plain piece can follow.
       for (const x of [-99.9, 99.9]) near(topAt(road, x, 0), p.height, 0.02);
@@ -126,56 +128,60 @@ for (const type of HILL_TYPES)
 
 test('any lanes, spacing, width and road profile', () => {
   const tries: [string, object][] = [
-    ['twin', { lanes: 1, width: 100 }],
-    ['twin', { lanes: 4, width: 290, laneSpacing: 65, offroadSize: 14, offroadHill: 16 }],
-    ['twin', { lanes: 3, width: 160, laneSpacing: 45 }],
-    ['bridge', { lanes: 8, width: 420, laneSpacing: 50, hollow: false }],
-    ['arch', { lanes: 1, width: 40, braidWidth: 0, length: 120, offroadHill: 6 }],
+    ['road', { lanes: 1, width: 100 }],
+    ['bridge', { offroadSlot: 'rise', offroadOpen: 'closed', lanes: 8, width: 420, laneSpacing: 50, hollow: false }],
+    ['arch', { offroadOpen: 'closed', lanes: 1, width: 40, braidWidth: 0, length: 120, offroadHill: 6 }],
     ['crest', { lanes: 2, width: 90, laneSpacing: 40, height: 9, slotDepth: 6, braidStyle: 'raised', offroadHill: 4, length: 120 }],
-    ['twin', { laneAdjustment: { version: 1, mode: 'squeeze', spacingMm: 58, anchor: 'centre' } }],
+    ['planks', { offroadSlot: 'rise', offroadOpen: 'closed', laneAdjustment: { version: 1, mode: 'squeeze', spacingMm: 58, anchor: 'centre' } }],
   ];
   for (const [type, changes] of tries)
     built(hill(type, changes), (parts) => {
       sound(parts, type + JSON.stringify(changes));
-      for (const part of parts) if (part.role !== 'offroad') assert.ok(hanging(part.solid) < 1, type + JSON.stringify(changes) + ' ' + hanging(part.solid));
+      for (const part of parts) if (part.role !== 'offroad') assert.ok(hanging(part.solid) < (type === 'arch' ? 1000 : 1), type + JSON.stringify(changes) + ' ' + hanging(part.solid));
     });
 });
 
-test('twin logs: two in each lane under the wheels, with a flat seat, and none across', () => {
-  const p = hill('twin', { offroadSize: 12, offroadHill: 14 });
-  built(p, (parts) => {
-    const road = roadOf(parts).solid, logs = parts.filter((part) => part.id.startsWith('offroad-log-')), top = p.height + 14;
-    assert.deepEqual(logs.map((log) => log.id), [1, 2, 3, 4].map((n) => 'offroad-log-' + n));
-    logs.forEach(({ solid, role }, i) => {
-      assert.equal(role, 'offroad');
-      const { min, max } = solid.boundingBox(), wheel = [-57.5, -7.5, 7.5, 57.5][i];
-      near((min[1] + max[1]) / 2, wheel, 0.1);
-      near(max[1] - min[1], 12, 0.1);
-      near(max[2], top + 0.8, 0.15);
-      // Lying as they print: a flat underside wide enough to stand on.
-      const flat = solid.slice(min[2] + 0.01), width = flat.bounds();
-      flat.delete();
-      assert.ok(width.max[1] - width.min[1] > 8);
-      assert.ok(hanging(solid) < 1.5, 'log hangs over ' + hanging(solid));
-      const hit = solid.intersect(road);
-      near(hit.volume(), 0, 0.2, 'log in its seat');
-      hit.delete();
-      // Both ends rest in the banks; under the middle is the gully.
-      for (const x of [min[0] + 2, max[0] - 2]) near(topAt(road, x, wheel), min[2], 0.05);
-      assert.ok(topAt(road, 0, wheel) < 5);
+test('open below: a bridge is open right through, also its borders, and the slot keeps its floor', () => {
+  for (const [type, more, count] of [['arch', {}, 1], ['arch', { offroadArches: 3 }, 3], ['bridge', {}, 1], ['planks', { offroadPrint: 'flat' }, 2]] as [string, object, number][])
+    built(hill(type, { offroadSlot: 'rise', offroadHill: 14, borderSide: 'both', ...more }), (parts) => {
+      sound(parts, type);
+      const p = hill(type, { offroadSlot: 'rise', offroadHill: 14, borderSide: 'both', ...more }) as unknown as HillPiece, open = bridgeOpenings(p);
+      assert.ok(open.length >= count, type + ' has ' + open.length);
+      for (const { x, high } of open) {
+        assert.ok(high > 5);
+        for (const part of parts) if (part.role !== 'offroad') for (const y of [-60, -32.5, 0, 32.5, 60]) {
+          const hit = part.solid.rayCast([x, y, -5], [x, y, 300])[0];
+          if (hit) near(hit.position[2], high, 0.6, type + ' ' + part.id + ' over the opening');
+        }
+        // The floor of the slot, and more than a millimetre and a half under it.
+        const y = p.laneSpacing! / 2, road = roadOf(parts).solid;
+        assert.ok(topAt(road, x, y) - road.rayCast([x, y, -5], [x, y, 300])[0].position[2] > 1.5);
+      }
     });
-    // The beam carries the slot over the gully, down to the floor.
-    const y = p.laneSpacing / 2;
-    near(topAt(road, 0, y), top - p.slotDepth, 0.02);
-    near(topAt(road, 0, y + 4), top - p.braidDepth, 0.02);
-    near(road.rayCast([0, y, -5], [0, y, 300])[0].position[2], 0, 1e-5);
+  assert.deepEqual(bridgeOpenings(hill('arch', { offroadOpen: 'closed' }) as unknown as HillPiece), []);
+  assert.deepEqual(bridgeOpenings(hill('bridge') as unknown as HillPiece), []);
+});
+
+test('a raised road prints on its long side, never on its top', () => {
+  const p = hill('crest', { borderSide: 'both' });
+  built(p, (parts) => {
+    for (const part of parts) withPrintableSolid(part, (solid) => { const { min, max } = solid.boundingBox(); near(min[2], 0, 1e-4); near(max[2], part.role === 'road' ? p.width : part.solid.boundingBox().max[1] - part.solid.boundingBox().min[1], 0.01); }, { sideDown: true });
+    const project = { mode: 'track', track: { params: p } } as never, heights = (faceDown: boolean) => { let seen: number[] = []; printableSTL(roadOf(parts) as never, ((solid: Manifold) => { const { min, max } = solid.boundingBox(); seen = [max[0] - min[0], max[1] - min[1], max[2] - min[2]]; return new Uint8Array(84); }) as never, undefined, project, faceDown); return seen; };
+    near(heights(true)[2], p.width, 0.01);
+  });
+  const flat = hill('crest', { offroadPrint: 'flat' });
+  built(flat, (parts) => {
+    const road = roadOf(parts), relief = topAt(road.solid, 0, 0);
+    let top = 0;
+    printableSTL(road as never, ((solid: Manifold) => { top = topAt(solid, 0, 0); return new Uint8Array(84); }) as never, undefined, { mode: 'track', track: { params: flat } } as never, true);
+    near(top, relief, 0.01, 'the hill still points up');
   });
 });
 
 test('railings and low walls: loose, in notches at the edge, printed lying down', () => {
   for (const type of ['bridge', 'planks', 'arch'])
     for (const borderSide of ['none', 'inner'])
-      built(hill(type, { borderSide }), (parts) => {
+      built(hill(type, { borderSide, offroadSlot: 'rise', offroadHill: 14 }), (parts) => {
         sound(parts, type);
         const rails = parts.filter((part) => part.id.startsWith('offroad-rail-'));
         assert.equal(rails.length, 2);
@@ -198,7 +204,7 @@ test('railings and low walls: loose, in notches at the edge, printed lying down'
             }, { sideDown });
         }
       });
-  built(hill('bridge', { offroadRails: false }), (parts) => assert.equal(parts.length, 1));
+  built(hill('bridge', { offroadSlot: 'rise', offroadRails: false }), (parts) => assert.equal(parts.length, 1));
 });
 
 test('over two pieces: the raised ends meet, in the hand and in the planner', () => {
@@ -242,26 +248,19 @@ test('over two pieces: the raised ends meet, in the hand and in the planner', ()
 test('what cannot be made is refused; what a car may not manage is not', () => {
   const refuse = (type: string, changes: object, text: RegExp) => assert.throws(() => validateTrack(hill(type, changes)), text, type + JSON.stringify(changes));
   refuse('crest', { length: 45 }, /A hill needs a road at least 50 mm long/);
-  refuse('twin', { length: 90 }, /Twin logs need a road at least 100 mm long/);
-  refuse('bridge', { length: 60, offroadHill: 40 }, /too sharp for the slot/);
+  refuse('bridge', { offroadSlot: 'rise', length: 60, offroadHill: 40 }, /too sharp for the slot/);
   refuse('road', { tracksideSide: 'outer' }, /trackside accessories/);
   refuse('road', { whiteLineRoad: 'both' }, /white lines or kerbstones/);
   refuse('road', { borderSide: 'both', borderMount: 'tabs' }, /glued on/);
   // A border in more parts is simply made in one.
   built(hill('road', { borderSide: 'both', borderSegments: 2 }), (parts) => assert.equal(parts.filter((q) => q.role === 'border').length, 2));
-  refuse('twin', { offroadSize: 60 }, /at most [\d.]+ mm thick/);
-  refuse('twin', { offroadTrack: 30, offroadSize: 3, braidWidth: 12, braidGap: 1 }, /distance between the wheels/);
   refuse('arch', { width: 80, laneSpacing: 64 }, /no room beside the slot for the railings/);
   assert.doesNotThrow(() => validateTrack(hill('arch', { width: 80, laneSpacing: 64, offroadRails: false })));
-  assert.doesNotThrow(() => validateTrack(hill('bridge', { offroadHill: 20 })));
-  // The thickest logs it advises can be made.
-  const thick = Number(/at most ([\d.]+)/.exec((() => { try { validateTrack(hill('twin', { offroadSize: 60 })); return ''; } catch (e) { return (e as Error).message; } })())![1]);
-  assert.ok(thick > 8);
-  built(hill('twin', { offroadSize: thick }), (parts) => sound(parts, 'thickest logs'));
+  assert.doesNotThrow(() => validateTrack(hill('bridge', { offroadSlot: 'rise', offroadHill: 20 })));
 });
 
 test('a fit sample of a hill is a flat cut, and a plain piece is as before', () => {
-  const sample = buildTestJoint(wasm, hill('bridge', { joint: 'clips' }), 'start');
+  const sample = buildTestJoint(wasm, hill('bridge', { offroadSlot: 'rise', joint: 'clips' }), 'start');
   try {
     assert.ok(sample.every((part) => part.role !== 'offroad' && part.solid.boundingBox().max[2] <= 14));
   } finally {

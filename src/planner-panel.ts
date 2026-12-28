@@ -5,7 +5,8 @@ import { esc, icon } from './ui.ts';
 import { BARRIER_END_SHAPES, BARRIER_TYPES, SUPPORT_STYLES, type Barrier } from './planner-model.ts';
 import { BORDER_STOPS, ROAD_SIDES, type BorderWish } from './planner-borders.ts';
 import { KERB_EDGES } from './markings-controls.ts';
-import { hasOffroad, isHill, OFFROAD_CHOICES, type OffroadSettings } from './geometry/offroad.ts';
+import { hasOffroad, isHill, DECK_TYPES,
+  OFFROAD_CHOICES, type OffroadSettings } from './geometry/offroad.ts';
 import { OFFROAD_SURFACES, offroadLimits, offroadSurface, withOffroadSurface } from './offroad-list.ts';
 import { TEXTURE_CHOICES, TEXTURE_FITS, TEXTURE_LIMITS, TEXTURE_SIZES, type textureSettings } from './geometry/road-texture.ts';
 
@@ -221,7 +222,8 @@ export function surfaceTab(now: ReturnType<typeof textureSettings>, v: Shown) {
 export function offroadTab(now: OffroadSettings, v: Shown) {
   const surface = v('offKind', offroadSurface(now)),
     // Another surface starts from its own values, not from those of the last one.
-    s = withOffroadSurface(now, surface),
+    chosen = withOffroadSurface(now, surface), deck = DECK_TYPES.includes(chosen.offroadType),
+    s = deck ? { ...chosen, offroadSlot: v('offSlot', chosen.offroadSlot) as string } : chosen,
     part = (on: boolean, html: string) => '<div' + (on ? '' : ' hidden') + '>' + html + '</div>';
   return (
     sect('Surface', choose('offKind', 'What it is', OFFROAD_SURFACES, surface) + (surface === 'none' ? hint('Dunes, rocks, mud, logs and more to drive over. Choose one to see its settings.') : ''), { cls: 'pl-offroad' }) +
@@ -229,7 +231,8 @@ export function offroadTab(now: OffroadSettings, v: Shown) {
       hasOffroad(s),
       sect(
         'Shape',
-        part(!isHill(s), num('offHeight', 'Height above the road', v('offHeight', s.offroadHeight), 'mm', offroadLimits('offroadHeight'))) +
+        part(deck, choose('offSlot', 'The slot', OFFROAD_CHOICES.offroadSlot, s.offroadSlot)) +
+          part(!isHill(s), num('offHeight', 'Height above the road', v('offHeight', s.offroadHeight), 'mm', offroadLimits('offroadHeight'))) +
           part(
             isHill(s),
             num('offHill', 'How far the road rises', v('offHill', s.offroadHill), 'mm', offroadLimits('offroadHill')) +
@@ -238,13 +241,13 @@ export function offroadTab(now: OffroadSettings, v: Shown) {
           num('offSeed', 'Shape number', v('offSeed', s.offroadSeed), '', offroadLimits('offroadSeed')) +
           hint(isHill(s) ? 'The road goes up with its slot. Only straights take it: corners among these sections stay as they are.' : 'Loose parts that lie on the road beside the slot. Another number gives another shape. Everything else is in Track Set.'),
       ) +
-        part(!isHill(s), sect('Fixing', choose('offHold', 'Held by', OFFROAD_CHOICES.offroadHold, v('offHold', s.offroadHold)))),
+        sect('Printing', part(!isHill(s), choose('offHold', 'Held by', OFFROAD_CHOICES.offroadHold, v('offHold', s.offroadHold))) + choose('offPrint', 'How it prints', OFFROAD_CHOICES.offroadPrint, v('offPrint', s.offroadPrint))),
     )
   );
 }
 /** The settings the panel asks for, from those a section has. */
 export function readOffroad(now: OffroadSettings, field: (key: string) => { value: string; valueAsNumber: number }): OffroadSettings {
-  const s = withOffroadSurface(now, field('offKind').value);
+  const chosen = withOffroadSurface(now, field('offKind').value), s = DECK_TYPES.includes(chosen.offroadType) ? { ...chosen, offroadSlot: field('offSlot').value } : chosen;
   if (!hasOffroad(s)) return s;
   return {
     ...s,
@@ -252,5 +255,6 @@ export function readOffroad(now: OffroadSettings, field: (key: string) => { valu
       ? { offroadHill: field('offHill').valueAsNumber, offroadHillPart: field('offPart').value }
       : { offroadHeight: field('offHeight').valueAsNumber, offroadHold: field('offHold').value }),
     offroadSeed: field('offSeed').valueAsNumber,
+    offroadPrint: field('offPrint').value,
   };
 }

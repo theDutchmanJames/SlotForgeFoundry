@@ -1,8 +1,8 @@
 // How off-road ground looks: small pictures of the surfaces for the menu, and
 // the colours of the parts in the 3D view. Both come from the same ground the
 // parts are made of. The colours are for the screen only.
-import { HILL_TYPES, OFFROAD_TYPES, hasOffroad, isHill, offroadStart } from './geometry/offroad.ts';
-import { clamp, offroadColour, offroadColours, offroadGround, offroadTop, STUFF_COLOURS, type Ground, type OffroadSite } from './geometry/offroad-surface.ts';
+import { HILL_TYPES, OFFROAD_TYPES, hasOffroad, isFused, isHill, offroadStart } from './geometry/offroad.ts';
+import { clamp, offroadColour, offroadColours, offroadGround, offroadTop, STUFF_COLOURS, type OffroadSite } from './geometry/offroad-surface.ts';
 import { offroadPlace, offroadSite, type OffroadRoad } from './geometry/offroad-site.ts';
 import { hillAt } from './geometry/offroad-hill.ts';
 
@@ -10,24 +10,17 @@ import { hillAt } from './geometry/offroad-hill.ts';
 const WIDE = 192, HIGH = 96, STEP = 0.5;
 export const PICTURE_SIZE = [WIDE, HIGH] as const;
 const kindOf = (type: string) => Object.keys(OFFROAD_TYPES).find((kind) => OFFROAD_TYPES[kind].some(([id]) => id === type))!;
-/** Two pairs of logs over a gully: the one surface that is more than a height. */
-const logsOver: Ground = (s, v) => {
-  const u = Math.abs(v), d = Math.abs(u - 14.5);
-  if (u < 5) return [9, 0];
-  if (d < 7.6) { const q = (d - 3.8) / 3.8; return [9 + 3 * Math.sqrt(Math.max(0, 1 - q * q)), 0.55 + 0.45 * Math.sign(v)]; }
-  return Math.abs(s) < 30 ? [9 - 9 * Math.min(1, (30 - Math.abs(s)) / 12), -1] : [9, 0];
-};
 /** Draws the picture of a type into `out` (RGBA), some rows at a time. */
 export function* drawPicture(type: string, out: Uint8ClampedArray): Generator<void> {
   const kind = kindOf(type), start = offroadStart(kind, type), hill = HILL_TYPES.includes(type);
   const p = { ...start, offroadWave: Math.min(start.offroadWave, 80), offroadStart: 'on', offroadEnd: 'on', offroadRim: 'wall', offroadFall: 0, offroadBetween: 100, offroadRun: 'piece', offroadFree: 0, offroadSlotSlope: 1 };
   const site: OffroadSite = { length: ['cross', 'obst'].includes(kind) ? 110 : 160, half: 40, radius: 0, lanes: () => [0], gutter: 1.6 };
-  const ground = type === 'twin' ? logsOver : offroadGround(p, site);
+  const ground = offroadGround(p, site);
   const row = (j: number) => {
     const high = new Float32Array(WIDE + 1), stuff = new Float32Array(WIDE + 1), v = (HIGH / 2 - j) * STEP;
     for (let i = 0; i <= WIDE; i++) {
       const s = (i - WIDE / 2) * STEP, [z, m] = ground(s, v);
-      high[i] = z + (hill && type !== 'twin' ? hillAt({ ...p, offroadHill: 14 }, 110, s + 55) : 0);
+      high[i] = z + (hill ? hillAt({ ...p, offroadHill: 14 }, 110, s + 55) : 0);
       stuff[i] = m;
     }
     return { high, stuff };
@@ -90,7 +83,7 @@ export const offroadPlain = (p: OffroadLook, id: string) => (/^offroad-pin/.test
  */
 export function offroadCorners(p: OffroadLook, part: Shown, road: number): { colours: Float32Array; split: Float32Array | null } | null {
   if (!hasOffroad(p)) return null;
-  const rises = isHill(p) && part.role === 'road';
+  const rises = (isHill(p) || isFused(p)) && part.role === 'road';
   if (!rises && (part.role !== 'offroad' || /^offroad-(pin|cap)/.test(part.id))) return null;
   const site = offroadSite(p), ground = offroadGround(p, site), top = offroadTop(p, site), { positions, indices } = part;
   const wood = /^offroad-(log|rail)/.test(part.id), bank = part.id.startsWith('offroad-bank'), snow = p.offroadKind === 'snow';

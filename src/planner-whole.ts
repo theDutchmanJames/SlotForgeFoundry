@@ -1,4 +1,5 @@
 import { buildTrack, type TrackParams, type TrackResult } from './track.ts';
+import { isFused, isHill } from './geometry/offroad.ts';
 import { SolidWorkshop } from './geometry/solids.ts';
 import { installPart, type BridgePart } from './geometry/bridge-build.ts';
 import { sectionsFor } from './planner-source.ts';
@@ -19,7 +20,7 @@ const OVER = 0.03; // how far that reaches into the next section, mm
 
 const CRUMB = 0.5; // mm³
 
-/** A recipe without anything that joins its parts: the same road and borders, their faces plain. */
+/** A recipe without anything that joins its parts: the same road and borders, their faces plain. Loose surfaces are not in it, so nor are the holes for their pins. */
 export const withoutJoints = (params: TrackParams, solid = false): TrackParams => ({
   ...params,
   joint: 'none',
@@ -28,6 +29,8 @@ export const withoutJoints = (params: TrackParams, solid = false): TrackParams =
   borderMount: 'none',
   borderJoint: 'none',
   connectorCounts: undefined,
+  offroadHold: isFused(params) ? 'fused' : 'glue',
+  offroadHoles: 'needed',
   placements: undefined,
   ...(solid && { hollow: false, reinforcement: false }),
 });
@@ -46,9 +49,16 @@ export function wholeTrack(wasm: Wasm, { sources, nodes, solid = false }: WholeT
     for (const key of new Set(nodes.map((n) => n.source))) {
       const { track } = sources[key],
         params = withoutJoints(track.params, solid),
-        parts = buildTrack(wasm, params, track.plan, undefined, undefined, { planning: true });
-      recipes.set(key, { parts: new Map(parts.map((p) => [p.id, p])), sections: [], height: params.height });
-      recipes.get(key)!.sections = sectionsFor(parts, params) as unknown as PieceSection[];
+        plan = buildTrack(wasm, params, track.plan, undefined, undefined, { planning: true });
+      recipes.set(key, { parts: new Map(plan.map((p) => [p.id, p])), sections: [], height: params.height });
+      const recipe = recipes.get(key)!;
+      recipe.sections = sectionsFor(plan, params) as unknown as PieceSection[];
+      // The plan has a coarse relief. What is printed has the real one.
+      if (isFused(params) || isHill(params))
+        for (const part of buildTrack(wasm, params, track.plan)) {
+          recipe.parts.get(part.id)?.solid.delete();
+          recipe.parts.set(part.id, part);
+        }
     }
     const placed = nodes.map((n) => {
       const def = recipes.get(n.source)!, section = def.sections[n.index];
