@@ -67,7 +67,8 @@ export function kitShapes(wasm: Wasm, own: Own) {
     // Its two tabs, a fifth of the way in from each end, wholly under the panel; shorter
     // under a short one, so their pockets leave the deck's edge in one piece.
     const half = Math.min(3, len / 6),
-      in0 = Math.max(Math.min(3, len / 4), 0.2 * len),
+      // At least 1 mm of the deck stays beside a pocket's end, where the panel is long enough.
+      in0 = Math.max(Math.min(3, len / 4), 0.2 * len, Math.min(half + 1.2, len / 2 - half - 0.8)),
       at = [in0, len - in0];
     for (const u of at) bits.push(B(u - half, -R.tab, 0, u + half, 0.01, R.thick));
     // u along the edge, v up, w in from it.

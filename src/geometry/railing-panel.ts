@@ -190,7 +190,6 @@ export function railingOpenings(wasm: Wasm, own: Own, style: RailingStyle, floor
   const { CrossSection } = wasm;
   const k = post / 3,
     rail = 2.2 * k,
-    slim = Math.max(0.8, 1.1 * k),
     wide = 2.4 * k;
   const top = H - rail,
     high = top - band;
@@ -200,6 +199,9 @@ export function railingOpenings(wasm: Wasm, own: Own, style: RailingStyle, floor
     const [ua, za] = floor[s],
       [ub, zb] = floor[s + 1];
     if (ub - ua < 2 * wide + 3) continue;
+    const tilt = (zb - za) / (ub - ua);
+    // Up a slope a wire is thinner than it is high: two lines of a nozzle at least.
+    const slim = Math.max(1.1 * k, 0.8 * Math.hypot(1, tilt));
     const at = (u: number, v: number): Vec2 => [u, za + ((zb - za) * (u - ua)) / (ub - ua) + v];
     const hole = (u0: number, v0: number, u1: number, v1: number) => holes.push([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
     const n = Math.max(1, Math.round((ub - ua) / (style === 'lattice' ? 18 : 32)));
@@ -221,9 +223,11 @@ export function railingOpenings(wasm: Wasm, own: Own, style: RailingStyle, floor
         // Four triangles round an X.
         const c = (a + b) / 2,
           v = (band + top) / 2,
-          w = 0.75 * k,
-          dx = (w * Math.hypot(b - a, high)) / high,
-          dy = (w * Math.hypot(b - a, high)) / (b - a);
+          // Half as wide as a brace; leaning with the steps the steeper of the two gets thinner.
+          long = Math.hypot(b - a, high),
+          w = Math.max(0.75 * k, (0.4 * Math.hypot(b - a, high + tilt * (b - a))) / long),
+          dx = (w * long) / high,
+          dy = (w * long) / (b - a);
         if (c - a <= dx || v - band <= dy) hole(a, band, b, top);
         else holes.push([at(a + dx, band), at(b - dx, band), at(c, v - dy)], [at(b, band + dy), at(b, top - dy), at(c + dx, v)], [at(b - dx, top), at(a + dx, top), at(c, v + dy)], [at(a, top - dy), at(a, band + dy), at(c - dx, v)]);
       } else {

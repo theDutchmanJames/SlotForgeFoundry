@@ -41,7 +41,7 @@ export const SWITCHBACK = thicknessTable({
   deck: 4, // a landing, thick
   post: 5, // under a landing
   wall: 2.5, // a flight's railing wall, thick
-  landingRail: { thick: 2.5, band: 2, post: 2.5, tab: 1.5, inset: 0.5 },
+  landingRail: { thick: 2.5, band: 2, post: 2.5, tab: 1.5, inset: 1.1 }, // inset: 0.9 of the deck stays outside the slots for its tabs
 }, { deck: 'floor', post: 'post', wall: 'wall' });
 kindThickness('switchback', { floor: 4, post: 5, wall: 2.5 });
 const LABELS = { height: 'Height', width: 'Flight width', railHeight: 'Railing height' };

@@ -7,6 +7,7 @@
 import { ACCENT_MARK, painted, tagged } from './building-texture.ts';
 import { raisedText } from './lettering.ts';
 import type { PropContext } from './props-more.ts';
+import { detailScale } from './thickness.ts';
 import type { Manifold, Vec2, Vec3 } from '../types.ts';
 
 export type PropTools = ReturnType<typeof propTools>;
@@ -17,6 +18,11 @@ export const circle = (u: number, v: number, r: number, n = 40): Vec2[] => Array
 /** A rectangle with round corners. */
 export const soft = (x0: number, z0: number, x1: number, z1: number, r: number): Vec2[] =>
   ([[x1 - r, z1 - r, 0], [x0 + r, z1 - r, 1], [x0 + r, z0 + r, 2], [x1 - r, z0 + r, 3]] as Vec3[]).flatMap(([x, z, q]) => Array.from({ length: 7 }, (_, k): Vec2 => [x + r * Math.cos(((q + k / 6) * Math.PI) / 2), z + r * Math.sin(((q + k / 6) * Math.PI) / 2)]));
+/**
+ * The width to draw a bar with that stands free: as given at 1:32 and larger,
+ * and below that no thinner than two lines of a nozzle once the prop is scaled.
+ */
+export const stout = (w: number) => { const f = detailScale(); return f < 1 ? Math.max(w, 0.8 / f) : w; };
 /** A bar from one point to another, w wide. */
 export const bar = ([a, b]: Vec2, [c, d]: Vec2, w: number): Vec2[] => {
   const l = Math.hypot(c - a, d - b),

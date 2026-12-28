@@ -3,7 +3,7 @@
 // are drawn: props-tools.ts.
 
 import { LETTERING, fitHeight, textWidth } from './lettering.ts';
-import { bar, circle, evenly, frame, propTools, rect, soft } from './props-tools.ts';
+import { bar, circle, evenly, frame, propTools, rect, soft, stout } from './props-tools.ts';
 import type { PropContext } from './props-more.ts';
 import type { Manifold, Vec2, Vec3 } from '../types.ts';
 
@@ -64,7 +64,7 @@ export function buildCircuitProp(type: string, ctx: PropContext): boolean {
       const t = 1.4,
         lie = (y1: number, ...o: Vec2[][]) => slab(0, y1, ...o);
       const ring = minus(lie(t, soft(0, 1.6, W, H, 2.6)), slab(-1, t + 1, soft(t, 1.6 + t, W - t, H - t, 1.4)));
-      const bars = evenly(13, 3.6, W - 3.6).map((x) => rect(x - 0.45, 2, x + 0.45, H - 1));
+      const bars = evenly(13, 3.6, W - 3.6).map((x) => rect(x - stout(0.9) / 2, 2, x + stout(0.9) / 2, H - 1));
       const legs = [4, W - 5.4].map((x) => own(Manifold.hull([[0, 0], [D, 0], [D, 1], [1.4, 3], [0, 3]].flatMap(([y, z]): Vec3[] => [[x, y, z], [x + t, y, z]]))));
       const hooks = [rect(0, 6, 0.9, 8), rect(W - 0.9, 13, W, 15)];
       add('', name, union(main('galvanised', ring, lie(1, ...bars), ...legs), trim(lie(1.9, ...hooks)), door(lie(1.5, soft(12, 9.5, 28, 15.5, 0.8)))), [0, 90]);
@@ -311,7 +311,7 @@ export function buildCircuitProp(type: string, ctx: PropContext): boolean {
     }
     case 'sign-board': {
       // Boards in a frame on two braced posts.
-      add('', name, union(main('green', minus(F(0.8, rect(0.6, 9, W - 0.6, H - 0.4)), cut(1.2, ...[12.5, 16].map((z) => rect(0, z - 0.2, W, z + 0.2))))), trim(F(0.3, ...frame(0, 8.6, W, H, 1))), door(F(1.2, rect(3.4, 0, 5.2, 8.7), rect(W - 5.2, 0, W - 3.4, 8.7), bar([5, 2], [9, 8.8], 0.9), bar([W - 5, 2], [W - 9, 8.8], 0.9)), F(0, rect(2.2, 0, 6.4, 1.2), rect(W - 6.4, 0, W - 2.2, 1.2), rect(6, 0, W - 6, 0.8)))), onBack);
+      add('', name, union(main('green', minus(F(0.8, rect(0.6, 9, W - 0.6, H - 0.4)), cut(1.2, ...[12.5, 16].map((z) => rect(0, z - 0.2, W, z + 0.2))))), trim(F(0.3, ...frame(0, 8.6, W, H, 1))), door(F(1.2, rect(3.4, 0, 5.2, 8.7), rect(W - 5.2, 0, W - 3.4, 8.7), bar([5, 2], [9, 8.8], stout(0.9)), bar([W - 5, 2], [W - 9, 8.8], stout(0.9))), F(0, rect(2.2, 0, 6.4, 1.2), rect(W - 6.4, 0, W - 2.2, 1.2), rect(6, 0, W - 6, stout(0.8))))), onBack);
       return true;
     }
     case 'pit-wall': {
@@ -321,7 +321,9 @@ export function buildCircuitProp(type: string, ctx: PropContext): boolean {
       const proud = own(wall.translate([0, 0.5, 0]));
       const cutLines = seams.map((s) => own(s.subtract(proud)));
       const stripe = own(own(wall.subtract(proud)).intersect(union(...[0, 2, 4, 6].map((k) => box((k * W) / 7, -1, 0, ((k + 1) * W) / 7, D, 4)))));
-      const fence = minus(box(0, D - 2.4, 11.99, W, D - 1.4, H), ...evenly(10, 2.9, W - 2.9).map((x) => own(own(box(-1.1, 0, -1.1, 1.1, D + 1, 1.1).rotate([0, 45, 0])).translate([x, 0, 15.4]))));
+      // Its holes stand on a corner: their half side, so that what is left between two corners prints.
+      const r = Math.min(1.1, ((W - 5.8) / 9 - stout(0.6)) / 2 / Math.SQRT2);
+      const fence = minus(box(0, D - 1.4 - stout(1), 11.99, W, D - 1.4, H), ...evenly(10, 2.9, W - 2.9).map((x) => own(own(box(-r, 0, -r, r, D + 1, r).rotate([0, 45, 0])).translate([x, 0, 15.4]))));
       add('', name, union(inlay(minus(main('concrete', wall), ...cutLines), door(minus(stripe, ...cutLines))), trim(fence, ...evenly(4, 0.8, W - 0.8).map((x) => box(x - 0.8, D - 3, 11.99, x + 0.8, D - 1, H)))));
       return true;
     }
@@ -348,7 +350,8 @@ export function buildCircuitProp(type: string, ctx: PropContext): boolean {
     }
     case 'catch-fence': {
       // Posts, cables and a diamond mesh, a kerb along its foot.
-      const holes: Vec2[][] = [], s = 1.6;
+      // Between two holes the mesh is (2.05 + 2.3 - 2 s) / √2 wide.
+      const holes: Vec2[][] = [], s = Math.min(1.6, (4.35 - stout(0.8) * Math.SQRT2) / 2);
       for (let i = 0; i < 9; i++) for (let j = 0; j < 14; j++) {
         const x = 3.6 + i * 4.1 + (j % 2 ? 2.05 : 0), z = 5.6 + j * 2.3;
         if (x + s < W - 1.6 && x - s > 1.6) holes.push([[x - s, z], [x, z - s], [x + s, z], [x, z + s]]);

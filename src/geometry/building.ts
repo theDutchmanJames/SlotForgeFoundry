@@ -495,7 +495,10 @@ export const FITTINGS = thicknessTable({
   light: [LEAST, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, lightBars: 8, lightBar: 1.6, clear: 3, apart: 2,
   gutter: 6, gutterHigh: 4, gutterWall: 1, pipe: 3,
   dormerWide: [LEAST, 80], dormerHigh: [LEAST, 60], dormersMost: 4, dormerPitch: 40, dormerRoof: 2, dormerSill: 2,
-}, {}, {}, { except: ['size', 'high', 'light', 'dormerWide', 'dormerHigh', 'lightsMost', 'dormersMost', 'dormerPitch'] });
+}, {}, {
+  // The sides of a gutter print at every scale: two lines of a nozzle at least, the channel between them as wide as drawn.
+  gutterWall: () => Math.max(detailScale(), 0.8), gutter: () => 4 * detailScale() + 2 * Math.max(detailScale(), 0.8),
+}, { except: ['size', 'high', 'light', 'dormerWide', 'dormerHigh', 'lightsMost', 'dormersMost', 'dormerPitch'] });
 /**
  * A dormer's shape on its panel p: d along the slope from the panel's line,
  * a across it, front at df, middle at ac; its eave and ridge over the top of
@@ -3391,11 +3394,17 @@ function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
           { f } = leanGrow(storeys[i]);
         return { name: 'floor' + s.n, extent: [storeys[i].width * (1 + f) + 2 * side, storeys[i].depth * (1 + f) + front + side], scale: [1, 1] };
       }),
-      { name: 'roof', extent: roofExtent, scale, ...(roofVents(b).length && { keepOut: [roofVents(b).map((v): Vec2 => [v.x - v.width / 2 - 8 + b.overhangLeft, v.x + v.width / 2 + 8 + b.overhangLeft]), roofVents(b).map((v): Vec2 => [v.y - v.depth / 2 - 8 + b.overhangFront, v.y + v.depth / 2 + 8 + b.overhangFront])] as [Vec2[], Vec2[]] }) },
+      { name: 'roof', extent: roofExtent, scale, rather: besideLights(b), ...(roofVents(b).length && { keepOut: [roofVents(b).map((v): Vec2 => [v.x - v.width / 2 - 8 + b.overhangLeft, v.x + v.width / 2 + 8 + b.overhangLeft]), roofVents(b).map((v): Vec2 => [v.y - v.depth / 2 - 8 + b.overhangFront, v.y + v.depth / 2 + 8 + b.overhangFront])] as [Vec2[], Vec2[]] }) },
     ],
   });
 }
 
+/** Along the sides of the rooflights and the glass in the roof: a cut there would leave a strip too narrow to print. Through one is fine. */
+const besideLights = (b: Building): [Vec2[], Vec2[]] => {
+  const lights = [...b.rooflights, ...glassOf(b)] as Rooflight[],
+    sides = (at: number, size: number) => [at - size / 2, at + size / 2].map((v): Vec2 => [v - 2.5, v + 2.5]);
+  return [lights.flatMap((l) => sides(l.x + b.overhangLeft, l.width)), lights.flatMap((l) => sides(l.y + b.overhangFront, l.depth))];
+};
 // Beside a track right through the base no cut runs along it: a joint's tab would hang in the air.
 const baseKeepOut = (b: Building): [Vec2[], Vec2[]] => {
   const at = (side: boolean) => openStrips(b).filter((q) => q.side === side).flatMap(({ box: q }): Vec2[] => { const [a, c] = side ? [q[1], q[3]] : [q[0], q[2]], m = KIT.ledge; return [[a + m - JOINT.length - 3, a + m + 2], [c + m - JOINT.length - 1, c + m + 3]]; });

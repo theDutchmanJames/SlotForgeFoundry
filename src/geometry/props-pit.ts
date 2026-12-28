@@ -5,6 +5,7 @@
 // in the first, what is marked as trim or as a door in the others.
 
 import { painted, tagged } from './building-texture.ts';
+import { stout } from './props-tools.ts';
 import type { PropContext } from './props-more.ts';
 import type { Manifold, Vec2 } from '../types.ts';
 
@@ -118,8 +119,9 @@ export function buildPitProp(type: string, ctx: PropContext): boolean {
       const x0 = side ? W - inset - t : inset, zt = high - t;
       const bits = [box(x0, 0, 0, x0 + t, leg, zt), box(x0, D - leg, 0, x0 + t, D, zt), box(x0, 0, zt - 2.5, x0 + t, D, zt), box(x0, 0, 4, x0 + t, D, 5.5)];
       // A cross between the legs, over the shelf's rail.
+      const half = stout(0.8) / Math.SQRT2;
       const [ya, yb, za, zb] = [leg / 2, D - leg / 2, 9.2, zt - 1.5];
-      for (const [p, q] of [[ya, yb], [yb, ya]]) bits.push(own(Manifold.hull([[p, za], [q, zb]].flatMap(([y, z]): [number, number, number][] => [x0, x0 + t].flatMap((x): [number, number, number][] => [[x, y - 0.55, z], [x, y + 0.55, z], [x, y, z - 0.6], [x, y, z + 0.6]])))));
+      for (const [p, q] of [[ya, yb], [yb, ya]]) bits.push(own(Manifold.hull([[p, za], [q, zb]].flatMap(([y, z]): [number, number, number][] => [x0, x0 + t].flatMap((x): [number, number, number][] => [[x, y - half, z], [x, y + half, z], [x, y, z - half], [x, y, z + half]])))));
       // A ledge on its inside for the shelf.
       bits.push(side ? box(x0 - 1.5, leg, 4, x0 + 0.01, D - leg, 5.5) : box(x0 + t - 0.01, leg, 4, x0 + t + 1.5, D - leg, 5.5));
       add('end-' + (side + 1), 'end ' + (side + 1), main(union(...bits), 'bench'), side ? [-90, 90] : [90, 90]);

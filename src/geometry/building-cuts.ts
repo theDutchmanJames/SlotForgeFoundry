@@ -35,6 +35,8 @@ export interface CutFlat {
   scale: Vec2;
   /** Where no cut across x, and none across y, may run. */
   keepOut?: readonly [readonly Vec2[], readonly Vec2[]];
+  /** Where a cut set by itself would rather not run: a chosen one may. */
+  rather?: readonly [readonly Vec2[], readonly Vec2[]];
 }
 /** A row of a brick or block wall's seam: its bottom, its top and the joint chosen in it. */
 export interface SeamStep {
@@ -124,9 +126,10 @@ const blocked = (at: number, ranges: readonly Range[]) => ranges.some(([a, b]) =
 /**
  * The cuts of one part, length long, whose pieces may be at most maxPiece
  * long (a tab included): the places chosen, or set evenly where nothing is
- * set, and for each cut the range it may move in.
+ * set, and for each cut the range it may move in. A cut set by itself also
+ * keeps out of `rather` where it can; one that was chosen may lie there.
  */
-export function planPart(key: string, length: number, maxPiece: number, forbidden: readonly Range[], chosen?: readonly number[]): CutPlan {
+export function planPart(key: string, length: number, maxPiece: number, forbidden: readonly Range[], chosen?: readonly number[], rather: readonly Range[] = []): CutPlan {
   const reach = maxPiece - JOINT.length;
   if (length <= maxPiece) return { key, length, cuts: [], ranges: [], forbidden: [] };
   const n = Math.ceil(length / reach);
@@ -137,7 +140,7 @@ export function planPart(key: string, length: number, maxPiece: number, forbidde
     return [Math.max(prev + JOINT.minPiece, next - reach), Math.min(prev + reach, next - JOINT.minPiece)];
   };
   // A place for each cut, evenly spread, moved off anything in the way.
-  const settle = (cuts: number[]) => {
+  const settle = (cuts: number[], no: readonly Range[]) => {
     for (let i = 0; i < cuts.length; i++) {
       const [lo, hi] = rangeOf(cuts, i);
       if (!blocked(cuts[i], no) && cuts[i] >= lo && cuts[i] <= hi) continue;
@@ -161,7 +164,8 @@ export function planPart(key: string, length: number, maxPiece: number, forbidde
         throw Error(cutLabel(key) + ': cut ' + (i + 1) + ' at ' + round(cuts[i]) + ' mm runs ' + (cuts[i] < JOINT.edge || cuts[i] > length - JOINT.edge ? 'too close to the end of the part' : 'along the side of a window, a door or a frame, and would leave a sliver') + '. Move it a little.');
     }
   } else {
-    cuts = settle(Array.from({ length: n - 1 }, (_, i) => ((i + 1) * length) / n));
+    const even = () => Array.from({ length: n - 1 }, (_, i) => ((i + 1) * length) / n);
+    cuts = (rather.length ? settle(even(), merge([...no, ...rather])) : null) ?? settle(even(), no);
     if (!cuts) throw Error(cutLabel(key) + ' cannot be cut to fit the plate: the windows and doors leave no room for a cut. Move an opening, or use a bigger plate.');
   }
   return { key, length, cuts, ranges: cuts.map((_, i) => rangeOf(cuts, i).map(round)), forbidden: no.filter(([a, b]) => a > -Infinity && b < Infinity) };
@@ -194,7 +198,7 @@ export function planCuts(b: { cuts?: Readonly<Record<string, readonly number[]>>
   }
   // The base, a floor and the roof are cut one way or both ways. Their long
   // side may lie along either side of the plate: the way with fewer pieces.
-  for (const { name, extent: [x, y], scale: [sx, sy], keepOut = [[], []] } of flats) {
+  for (const { name, extent: [x, y], scale: [sx, sy], keepOut = [[], []], rather = [[], []] } of flats) {
     const pieces = (len: number, lim: number) => (len <= lim ? 1 : Math.ceil(len / (lim - JOINT.length)));
     const ways = [
       [room.long, room.short],
@@ -203,8 +207,8 @@ export function planCuts(b: { cuts?: Readonly<Record<string, readonly number[]>>
     const [limX, limY] = ways.reduce((best, way) =>
       pieces(x * sx, way[0]) * pieces(y * sy, way[1]) < pieces(x * sx, best[0]) * pieces(y * sy, best[1]) ? way : best,
     );
-    plan[name + 'X'] = planPart(name + 'X', x, limX / sx, keepOut[0], cuts[name + 'X']);
-    plan[name + 'Y'] = planPart(name + 'Y', y, limY / sy, keepOut[1], cuts[name + 'Y']);
+    plan[name + 'X'] = planPart(name + 'X', x, limX / sx, keepOut[0], cuts[name + 'X'], rather[0]);
+    plan[name + 'Y'] = planPart(name + 'Y', y, limY / sy, keepOut[1], cuts[name + 'Y'], rather[1]);
   }
   return plan;
 }

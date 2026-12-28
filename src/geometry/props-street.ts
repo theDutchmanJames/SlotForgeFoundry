@@ -2,7 +2,7 @@
 // 1:32, with the things that move. How they
 // are drawn: props-tools.ts.
 
-import { bar, circle, evenly, frame, propTools, rect, soft } from './props-tools.ts';
+import { bar, circle, evenly, frame, propTools, rect, soft, stout } from './props-tools.ts';
 import type { PropContext } from './props-more.ts';
 import type { Manifold, Vec2, Vec3 } from '../types.ts';
 
@@ -158,7 +158,7 @@ export function buildStreetProp(type: string, ctx: PropContext): boolean {
     case 'railing': {
       // Turned balusters between posts with gilt balls, a scroll in each bay.
       const posts = [1, W / 2, W - 1], bays = [[2, 19], [21, 38]];
-      const bits = [main('black', F(0.2, ...posts.map((x) => rect(x - 1, 0, x + 1, 12.4))), F(0.6, rect(0, 1.6, W, 2.6), rect(0, 10.6, W, 11.8)), F(1, ...bays.flatMap(([a, b]) => evenly(5, a + 2, b - 2).map((x) => rect(x - 0.45, 2.5, x + 0.45, 10.7)))))];
+      const bits = [main('black', F(0.2, ...posts.map((x) => rect(x - 1, 0, x + 1, 12.4))), F(0.6, rect(0, 1.6, W, 2.6), rect(0, 10.6, W, 11.8)), F(1, ...bays.flatMap(([a, b]) => evenly(5, a + 2, b - 2).map((x) => rect(x - stout(0.9) / 2, 2.5, x + stout(0.9) / 2, 10.7)))))];
       bits.push(trim(F(0.2, ...posts.map((x) => circle(x, 13, 1, 24))), F(0.5, ...bays.flatMap(([a, b]) => evenly(5, a + 2, b - 2).map((x) => circle(x, 6.6, 0.8, 16)))), F(0, ...posts.map((x) => rect(x - 1.2 + (x < 2 ? 0.2 : 0), 11.4, x + 1.2 - (x > W - 2 ? 0.2 : 0), 12.2)))));
       add('', name, union(...bits), onBack);
       return true;

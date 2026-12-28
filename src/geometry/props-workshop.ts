@@ -2,7 +2,7 @@
 // garage's, the pit lane's, scrutineering's, the slot-car table's and the
 // machinery. How they are drawn: props-tools.ts.
 
-import { bar, circle, evenly, frame, propTools, rect, soft } from './props-tools.ts';
+import { bar, circle, evenly, frame, propTools, rect, soft, stout } from './props-tools.ts';
 import type { PropContext } from './props-more.ts';
 import type { Manifold, Vec2, Vec3 } from '../types.ts';
 
@@ -66,7 +66,7 @@ export function buildWorkshopProp(type: string, ctx: PropContext): boolean {
         bits.push(trim(F(1.4, r(1.8, 6.6, 3.8, 13)), F(1, r(4.9, 8, 14, 10.6)), F(1.8, r(13.9, 8.4, 21, 10.2)), F(1, r(19, 10.1, 21.6, 11.2)), F(0.4, circle(x(1.2), 0.7, 0.4, 6), circle(x(5.9), 0.7, 0.4, 6))));
         bits.push(door(F(0.8, r(18.8, 11.1, 21.8, 12)), F(0.6, r(4.6, 7.6, 6, 11)), F(0.4, r(0.8, H - 6, 4.2, H - 3.4))));
       }
-      bits.push(main('blue', F(3.4, rect(0, 0, W, 1))), door(F(0.4, soft(0.6, 30, 4.4, 39, 0.6))), trim(F(0, circle(2.5, 36.4, 1, 16), circle(2.5, 32.6, 0.7, 16))));
+      bits.push(main('blue', F(3.4, rect(0, 0, W, stout(1)))), door(F(0.4, soft(0.6, 30, 4.4, 39, 0.6))), trim(F(0, circle(2.5, 36.4, 1, 16), circle(2.5, 32.6, 0.7, 16))));
       add('', name, union(...bits), onBack);
       return true;
     }
@@ -91,7 +91,7 @@ export function buildWorkshopProp(type: string, ctx: PropContext): boolean {
         const a = (k * 2 * Math.PI) / 5, p = (r: number, d: number): Vec2 => [c[0] + r * Math.cos(a + d), c[1] + r * Math.sin(a + d)];
         return [p(1, 0), p(5.6, 0.05), p(5.7, 0.4), p(5.3, 0.8), p(1.2, 1.1)];
       });
-      const drum = minus(F(1, circle(...c, 7, 56)), cut(4.6, circle(...c, 6.1, 56)));
+      const drum = minus(F(1, circle(...c, 7, 56)), cut(4.6, circle(...c, 7 - stout(0.9), 56)));
       add('', name, union(main('yellow', drum, F(4, rect(2.2, 1.2, 3.6, 12), rect(12.4, 1.2, 13.8, 12)), F(0.4, rect(1, 0, W - 1, 1.4)), F(4.6, rect(3, 4.4, 13, 5.6))), trim(F(2.8, ...blades)), door(F(1.8, circle(...c, 1.5, 24)), F(0.6, rect(2, 14.2, 2.8, 15.8), rect(13.2, 14.2, 14, 15.8)))), onBack);
       return true;
     }
@@ -125,7 +125,7 @@ export function buildWorkshopProp(type: string, ctx: PropContext): boolean {
     case 'pit-perch': {
       // A desk of screens under a roof, on a braced platform.
       const screens = [4.4, 8.3, 12.2];
-      add('', name, union(main('red', F(0, rect(0, 27.4, W, H)), F(4, rect(2.4, 13.5, 17.6, 18)), F(1, rect(0, 25.4, W, 27.5))), trim(F(1.4, rect(1, 0, 2.6, 12), rect(W - 2.6, 0, W - 1, 12), rect(1, 13.4, 2.2, 25.5), rect(W - 2.2, 13.4, W - 1, 25.5)), F(3, bar([2.4, 1], [W - 2.4, 11.6], 1), bar([W - 2.4, 1], [2.4, 11.6], 1)), F(0, rect(0, 11.8, W, 13.6)), F(3.4, rect(2.2, 17.6, W - 2.2, 18.6))), door(F(11, rect(2, 18, W - 2, 26)), F(6, ...screens.map((x) => rect(x, 19.4, x + 3.4, 22.6))), F(-0.2, ...evenly(5, 2, W - 2).map((x) => rect(x - 0.8, 12.2, x + 0.8, 13.2)))), trim(F(5.8, ...screens.map((x) => rect(x + 0.4, 19.8, x + 3, 22.2))), F(7, ...screens.map((x) => rect(x + 1.3, 18.4, x + 2.1, 19.5))))), onBack);
+      add('', name, union(main('red', F(0, rect(0, 27.4, W, H)), F(4, rect(2.4, 13.5, 17.6, 18)), F(1, rect(0, 25.4, W, 27.5))), trim(F(1.4, rect(1, 0, 2.6, 12), rect(W - 2.6, 0, W - 1, 12), rect(1, 13.4, 2.2, 25.5), rect(W - 2.2, 13.4, W - 1, 25.5)), F(3, bar([2.4, 1], [W - 2.4, 11.6], stout(1)), bar([W - 2.4, 1], [2.4, 11.6], stout(1))), F(0, rect(0, 11.8, W, 13.6)), F(3.4, rect(2.2, 17.6, W - 2.2, 18.6))), door(F(11, rect(2, 18, W - 2, 26)), F(6, ...screens.map((x) => rect(x, 19.4, x + 3.4, 22.6))), F(-0.2, ...evenly(5, 2, W - 2).map((x) => rect(x - 0.8, 12.2, x + 0.8, 13.2)))), trim(F(5.8, ...screens.map((x) => rect(x + 0.4, 19.8, x + 3, 22.2))), F(7, ...screens.map((x) => rect(x + 1.3, 18.4, x + 2.1, 19.5))))), onBack);
       return true;
     }
 
@@ -212,7 +212,7 @@ export function buildWorkshopProp(type: string, ctx: PropContext): boolean {
         bits.push(door(F(0.6, circle(s > 0 ? 2 : W - 2, 1.4, 1.4, 24), circle(s > 0 ? 11.6 : W - 11.6, 1.4, 1.4, 24))));
       }
       bits.push(main('yellow', F(0, rect(0, 38.6, W, H), rect(0, 34, W, 35.4)), F(1.6, rect(0, 35.2, W, 38.8))));
-      bits.push(trim(F(0.6, soft(24, 29.4, 32, 34.2, 0.6)), F(2, rect(27.5, 21.4, 28.5, 29.6)), minus(F(1.4, circle(28, 19.8, 2.2, 28)), slab(-1, D + 1, circle(28, 19.8, 1.2, 24), rect(25, 19.8, 27.2, 21)))), door(F(0.2, rect(25.4, 30.6, 28, 33)), F(0.1, circle(30.2, 31.8, 1, 16))));
+      bits.push(trim(F(0.6, soft(24, 29.4, 32, 34.2, 0.6)), F(2, rect(28 - stout(1) / 2, 21.4, 28 + stout(1) / 2, 29.6)), minus(F(1.4, circle(28, 19.8, 1.2 + stout(1), 28)), slab(-1, D + 1, circle(28, 19.8, 1.2, 24), rect(25, 19.8, 27.2, 21)))), door(F(0.2, rect(25.4, 30.6, 28, 33)), F(0.1, circle(30.2, 31.8, 1, 16))));
       add('', name, union(...bits), onBack);
       return true;
     }
