@@ -119,7 +119,8 @@ import type { BorderSide, JointScope } from './geometry/placements.ts';
 import type { SlopeSettings } from './geometry/slope.ts';
 import type { TextureSettings } from './geometry/road-texture.ts';
 import type { OffroadSettings } from './geometry/offroad.ts';
-import { validateOffroad } from './geometry/offroad.ts';
+import { isHill, validateOffroad } from './geometry/offroad.ts';
+import { raiseHill, validateHill } from './geometry/offroad-hill.ts';
 import type { ScrewPack } from './geometry/screw-clip.ts';
 import type { JointGuide } from './geometry/joints.ts';
 import type { SpecialSettings } from './special-pieces.ts';
@@ -438,6 +439,7 @@ export function validateTrack(p: any): GridLayout | void {
   validateEndStop(p);
   validateRoadTexture(p);
   validateOffroad(p);
+  validateHill(p);
   validateSlope(p);
   // The turnout blade, island contacts, dead strips and optical windows are
   // all set out from a braid that lies in a recess.
@@ -1092,7 +1094,9 @@ export function buildTrack(
 ): TrackResult[] {
   const given = trackParameters(params);
   // A climb that stands on a solid base is one solid piece: no hollow underside.
-  const p = slopeFilled(given) && couponStation === undefined && !samplePath ? { ...given, hollow: false } : given;
+  const p = couponStation !== undefined || samplePath ? given
+    : isHill(given) ? { ...given, hollow: false, roadTexture: 'none' }
+    : slopeFilled(given) ? { ...given, hollow: false } : given;
   const grid = validateTrack(p);
   const work: JointWorkshop = new SolidWorkshop(wasm);
   work.planning = planning;
@@ -1235,6 +1239,8 @@ export function buildTrack(
         }
       }
     }
+    // A hill is bent the same way, and gets its logs and railings here.
+    if (isHill(p) && couponStation === undefined && !samplePath) raiseHill(work, p, results, planning);
     if (plan?.flatCrossing) dropCrumbs(work, results);
     for (const result of results) {
       if (
@@ -1305,8 +1311,9 @@ export function buildTestJoint(wasm: Wasm, params: TrackParams, which = 'auto') 
     roadCentreLine: 'none',
     roadKerbSide: 'none',
     // A sample is a short, level cut of the piece: it is made without the
-    // road texture and without the slope.
+    // road texture, without the slope and without an off-road surface.
     roadTexture: 'none',
+    offroadKind: 'none',
     slopeForm: 'none',
     reinforcement: false,
     special: undefined,
@@ -1479,7 +1486,7 @@ function racingRoadFitCandidates(p: RacingPiece, plate: Plate) {
 
 // A plain straight or corner: its road is the band of its path, the same for every count. A sloped piece is
 // bent and printed on its side, and a special lays out its own road: they are left to the full trial.
-const plainRoad = (p: TrackParams) => !p.special && (p.kind === 'straight' || p.kind === 'curve') && !hasSlope(p);
+const plainRoad = (p: TrackParams) => !p.special && (p.kind === 'straight' || p.kind === 'curve') && !hasSlope(p) && !isHill(p);
 
 /**
  * Whether each count of road segments can fit the plate, judged by the outline of each segment's road band
