@@ -40,7 +40,7 @@ export const OFFROAD_SURFACES: readonly (readonly [string, string])[] = Object.f
   ...OFFROAD_KINDS.filter(([kind]) => kind !== 'none').flatMap(([kind, name]) =>
     OFFROAD_TYPES[kind].map(([type, label]): readonly [string, string] => [
       kind + '/' + type,
-      name + ': ' + label.toLowerCase() + (isHill({ offroadKind: kind, offroadType: type }) ? ' (the road rises)' : ''),
+      name + ': ' + label.toLowerCase() + (isHill({ offroadKind: kind, offroadType: type }) ? ' (rises)' : ''),
     ]),
   ),
 ]);

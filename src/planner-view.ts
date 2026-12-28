@@ -66,7 +66,7 @@ const pathD = (loops: readonly (readonly (readonly number[])[])[]) =>
 // An off-road surface in its own colour, thin enough to see what is chosen
 // under it. A hill is the road itself, so that is what gets the colour.
 const offroadMarkup = (params: PieceDef['track']['params'], d: string) =>
-  '<path class="pm-offroad" style="fill:#' + offroadColours(params)[1].toString(16).padStart(6, '0') + ';fill-opacity:.65;stroke:none" d="' + d + '"/>';
+  '<path class="pm-offroad" style="fill:#' + offroadColours(params)[1].toString(16).padStart(6, '0') + ';fill-opacity:.45;stroke:none" d="' + d + '"/>';
 // Loose pins and caps lie nowhere in particular: they are listed, not drawn.
 const isPlaced = (part: SourceMesh | undefined) => !!part && !isOffroadHardware(part);
 // Placed copies are kept while their section stays put, so the 3D view only
