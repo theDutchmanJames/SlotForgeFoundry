@@ -3,6 +3,7 @@
 // with SLOTFORGE_UI_TESTS). GitHub is replaced by a fake answer.
 import type { App, BrowserWindow } from 'electron';
 import type { DataLocation } from './data-location.cts';
+import type { SaveFilesModule } from './save-files.cts';
 import type { UpdateCheckModule } from './update-check.cts';
 type UpdateCheck = InstanceType<UpdateCheckModule['UpdateCheck']>;
 const fs: typeof import('node:fs') = require('node:fs');
@@ -132,6 +133,37 @@ test('Settings → Updates leaves the other settings alone and switches the chec
   await h.click('#update-toggle');
   const groups = await h.js(`return [...document.querySelectorAll('#settings-page h2')].map(h => h.textContent).join(',');`);
   assert(/Look/.test(groups) && /Printer/.test(groups) && /Updates/.test(groups), `Settings groups: ${groups}`);
+});
+
+test('Save asks where to put the file, and the next time starts in that folder', async (h) => {
+  const s = h.context.saver,
+    root = fs.mkdtempSync(path.join(path.dirname(process.env.SLOTFORGE_UI_TESTS!), 'saved-'));
+  s.options.downloads = path.join(root, 'downloads');
+  const prints = path.join(root, 'my prints'), asked: string[] = [];
+  fs.mkdirSync(prints);
+  // The answer a person would give in the window.
+  s.options.ask = async (o) => {
+    asked.push(o.defaultPath!);
+    return { canceled: false, filePath: path.join(prints, 'saved-' + asked.length + path.extname(o.defaultPath!)) };
+  };
+  const until = async (n: number) => {
+    for (let i = 0; i < 120 && !fs.existsSync(path.join(root, 'my prints', 'saved-' + n + '.slotfab')); i++) await new Promise((r) => setTimeout(r, 250));
+    await s.queue;
+  };
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  await h.click('[data-action="mode-track"]');
+  for (const n of [1, 2]) {
+    await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'Track Set');
+    await h.click('[data-action="save"]');
+    await until(n);
+    assert(fs.statSync(path.join(prints, 'saved-' + n + '.slotfab')).size > 500, 'file ' + n + ' is not whole');
+  }
+  assert(path.dirname(asked[0]) === s.options.downloads, 'the first window started in ' + asked[0]);
+  assert(path.dirname(asked[1]) === prints, 'the second window started in ' + asked[1]);
+  const kept = JSON.parse(fs.readFileSync(path.join(h.context.app.getPath('userData'), 'save-folder.json'), 'utf8'));
+  assert(kept.folder === prints, 'kept for the next start: ' + kept.folder);
+  assert(s.waiting.size === 0, 'a temporary file is left');
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
 // any: what the page's script returns.
@@ -348,6 +380,8 @@ export type UiContext = {
   app: App;
   where: DataLocation;
   updateCheck: UpdateCheck;
+  /** Asks where a saved file goes. */
+  saver: InstanceType<SaveFilesModule['SaveFiles']>;
   /** The links, files and folders the app would have opened (automated runs open none). */
   opened: string[];
 };

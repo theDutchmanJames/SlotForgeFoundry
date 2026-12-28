@@ -606,7 +606,7 @@ Use **Add shape** or **Cut shape** with a face outline, rectangle, circle, round
 
 Hold the scroll wheel and drag to pan in either workspace. Ctrl-drag and right-drag also pan. Left-drag to orbit and scroll to zoom. Use the ruler to pick two points on the same part. Click the print plate dimensions to set the usable area and edge margin. The check considers XY rotation, the whole finished footprint, and protruding connectors. For oversized generated parts, try a suggested segment count before changing the design.
 
-**Save** writes a portable .slotfab file with embedded source geometry and edit history. Local autosave records applied changes where browser storage is available. **Apply & save** records the live edit before saving. Exporting also applies the current edit.
+**Save** writes a portable .slotfab file with embedded source geometry and edit history. Local autosave records applied changes where browser storage is available. **Apply & save** records the live edit before saving. Exporting also applies the current edit. The window that asks where a saved or exported file goes starts in the folder you used last, also after a restart; if that folder is gone, it starts in Downloads.
 
 **Export STLs** offers the selected part, all border segments, or all printable parts. For a single border, select its segment in Assembly and choose **Export STLs → Selected part**. The borders ZIP contains one STL per border segment. The complete kit includes separate STLs, quantities, a numbered assembly map and the editable project. Under **Other STL outputs** you can export an assembled model or, in the editor, the additions or modified base. Hiding a part changes its visibility. STL dimensions are in millimetres.
 

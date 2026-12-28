@@ -105,6 +105,7 @@ export default [
     body: `<ul class="help-list">
       <li><b>Open</b> (Ctrl+O) takes a Foundry project or layout, an STL, or an SVG or DXF drawing.</li>
       <li><b>Save</b> (Ctrl+S) writes a .slotfab project, or a .slotplan layout in the Track Planner.</li>
+      <li>The window for saving or exporting starts in the folder you used last, also after a restart.</li>
       <li><b>Undo</b> is Ctrl+Z. <b>Redo</b> is Ctrl+Y or Ctrl+Shift+Z.</li>
       <li>In STL Edit every step stays in the list at the left. Click one to change its numbers; what comes after it is made again.</li>
     </ul>
@@ -121,6 +122,7 @@ export default [
       <li><b>All printable parts · ZIP</b> has each part as an STL, how many to print, an assembly map and the project.</li>
       <li>From a track piece you can also take only its borders, its barriers or its bridge supports.</li>
       <li>In the Track Planner you get the print kit of the whole layout. A building has its own <b>Export kit</b> button.</li>
+      <li>Foundry remembers the folder you save in: the next export starts there.</li>
     </ul>
     <p>Sizes in the STL are millimetres. Hiding a part only hides it in the view.</p>`,
   },

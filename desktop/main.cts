@@ -5,12 +5,15 @@
 // the SlotForge update check (desktop/update-check.cts).
 import type { BrowserWindow as Window, IpcMainInvokeEvent, MenuItemConstructorOptions, Shell } from 'electron';
 import type { DataLocationModule } from './data-location.cts';
+import type { SaveFilesModule } from './save-files.cts';
 import type { UpdateCheckModule } from './update-check.cts';
 import type { UiTestsModule } from './ui-tests.cts';
 const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net, utilityProcess, MessageChannelMain }: typeof import('electron') = require('electron');
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const location: DataLocationModule = require('./data-location.cts');
+const { randomUUID }: typeof import('node:crypto') = require('node:crypto');
+const { SaveFiles }: SaveFilesModule = require('./save-files.cts');
 const { UpdateCheck }: UpdateCheckModule = require('./update-check.cts');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -91,6 +94,29 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let win: Window | null = null;
+  // What the page saves or exports goes to a temporary file first; then a save
+  // window asks where to put it, starting in the folder used last (save-files.cts).
+  const notSaved = (name: string, message: string) => {
+    log('Not saved: ' + name + ': ' + message);
+    if (!automated) dialog.showErrorBox('The file could not be saved', name + '\n\n' + message);
+  };
+  const saver = new SaveFiles({
+    profile: app.getPath('userData'),
+    downloads: app.getPath('downloads'),
+    ask: (options) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options)),
+    failed: notSaved,
+  });
+  const saveDownloads = () =>
+    session.defaultSession.on('will-download', (_event, item) => {
+      const name = item.getFilename(),
+        temp = path.join(app.getPath('temp'), 'slotforge-foundry-' + randomUUID() + '.tmp');
+      item.setSavePath(temp);
+      item.once('done', (_e, state) => {
+        if (state === 'completed') return void saver.save(temp, name);
+        saver.drop(temp);
+        if (state === 'interrupted') notSaved(name, 'Is there enough room on the disk?');
+      });
+    });
   // "A new version is available": installed and portable apps ask GitHub once,
   // a few seconds after start; a newer version opens a window with What's new,
   // Skip and Download. Development copies, automated runs and
@@ -208,6 +234,7 @@ if (!app.requestSingleInstanceLock()) {
     clearTimeout(updateTimer);
     updateCheck.stop(); // abandons a check or download in progress
   });
+  app.on('will-quit', () => saver.clear());
   app.on('window-all-closed', () => app.quit());
 
   function openWindow() {
@@ -258,7 +285,7 @@ if (!app.requestSingleInstanceLock()) {
       // Interface tests (desktop/ui-tests.cts) are only in the source tree, not in builds.
       win.webContents.once('did-finish-load', () =>
         (require('./ui-tests.cts') as UiTestsModule)
-          .run(win!, { app, where, updateCheck, opened })
+          .run(win!, { app, where, updateCheck, saver, opened })
           .then(result => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS!, JSON.stringify(result, null, 2)))
           .catch(e => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS!, JSON.stringify({ crashed: e.stack })))
           .finally(() => app.quit()),
@@ -361,6 +388,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       log(`Starting ${app.getVersion()} (${where.mode}) with data in ${app.getPath('userData')}`);
       menu();
+      saveDownloads();
       openWindow();
     })
     .catch(e => fail('SlotForge Foundry could not start', (e.stack || e.message) + `\n\nDetails: ${logFile()}`));
