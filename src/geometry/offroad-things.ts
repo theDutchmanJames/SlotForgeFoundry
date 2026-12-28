@@ -6,24 +6,20 @@
 //
 // All things of a piece are laid out once. After that a place only looks at
 // the few things near it.
+import { THING_COLOURS, THING_STUFF } from './thing-stuff.ts';
 import { offroadBankOn, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { clamp, dice, ease, logRows, noise, OFFROAD_SKIN, OFFROAD_STUFF, offroadSpan, offroadStrips, slotTaper, type Ground, type OffroadSite } from './offroad-surface.ts';
 
-/** What things are made of: the number, and up to 0.99 more for its lighter colour. */
-export const THING_STUFF = Object.freeze({ bark: 60, sawn: 61, bone: 62, brick: 63, concrete: 64, rubber: 65, sack: 66, steel: 67, moss: 68, board: 69, stone: 70, wood: 71, earth: 72, sand: 73, pebble: 74 });
-export const THING_COLOURS: Readonly<Record<number, readonly [number, number]>> = Object.freeze({
-  60: [0x33261a, 0x8d7254], 61: [0xa9773f, 0xe2bd85], 62: [0xa98a5c, 0xefe7d2], 63: [0x6e3627, 0xab6248], 64: [0x6f6b64, 0xa8a398], 65: [0x222427, 0x55585c],
-  66: [0x8a7a55, 0xcdbf97], 67: [0x6d4530, 0xb4bcc4], 68: [0x3d4a26, 0x737d45], 69: [0x9c4a18, 0xe07a2c], 70: [0x6a655c, 0xb3ab9d], 71: [0x4b3a2a, 0x9a7d5a], 72: [0x4d3a28, 0x93734f], 73: [0xb48a55, 0xdfbd85], 74: [0x57493a, 0xa09280],
-});
+export { THING_COLOURS, THING_STUFF };
 const { bark, sawn, bone, brick, concrete, rubber, sack, steel, moss, board, stone, wood, earth, sand, pebble } = THING_STUFF;
 const { min, max, abs, floor, round, sqrt, hypot, sin, cos, asin, atan2, exp, sign, PI } = Math;
 const TAU = PI * 2;
-const tone = (kind: number, t: number) => kind + 0.99 * clamp(t, 0, 1);
+export const tone = (kind: number, t: number) => kind + 0.99 * clamp(t, 0, 1);
 
 // ---- noise with a grain, and broken cells ----
 const GX = Array.from({ length: 16 }, (_, i) => cos((i * TAU) / 16) * 1.45), GY = Array.from({ length: 16 }, (_, i) => sin((i * TAU) / 16) * 1.45);
 /** Noise from about -1 to 1, without the squares that plain noise shows. `wrap`: after so many it comes back in y. */
-function wave(x: number, y: number, k: number, wrap = 0) {
+export function wave(x: number, y: number, k: number, wrap = 0) {
   const i = floor(x), j = floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b);
   const j0 = wrap ? ((j % wrap) + wrap) % wrap : j, j1 = wrap ? (j0 + 1) % wrap : j + 1;
   const at = (p: number, q: number, f: number, g: number) => { const n = (dice(p, q, k) * 16) | 0; return GX[n] * f + GY[n] * g; };
@@ -31,8 +27,8 @@ function wave(x: number, y: number, k: number, wrap = 0) {
   return p + (q - p) * u + (r - p + (p - q - r + s) * u) * w;
 }
 /** The last cell asked for: distances to the nearest and the next middle, its dice, and where in it. */
-let F = 0, G = 0, ID = 0, CX = 0, CY = 0;
-function cells(x: number, y: number, k: number, wrap = 0) {
+export let F = 0, G = 0, ID = 0, CX = 0, CY = 0;
+export function cells(x: number, y: number, k: number, wrap = 0) {
   const i = floor(x), j = floor(y);
   let f = 99, g = 99, ip = 0, jp = 0;
   for (let q = j - 1; q < j + 2; q++) {
@@ -45,7 +41,7 @@ function cells(x: number, y: number, k: number, wrap = 0) {
   F = sqrt(f); G = sqrt(g); ID = dice(ip, jp, k + 1);
 }
 /** Grain of sawn or split wood, 0 on the wood to 1 in a line: x along it, y across it. */
-function grain(x: number, y: number, k: number) {
+export function grain(x: number, y: number, k: number) {
   const q = y + 1.1 * wave(x / 26, y / 7, k), rings = 0.5 + 0.5 * sin((q * TAU) / 1.7), split = abs(wave(x / 15, y / 1.5, k + 1));
   return 0.45 * rings * rings + (split < 0.09 ? 0.75 * (1 - split / 0.09) : 0);
 }
@@ -73,9 +69,9 @@ function sandAt(x: number, y: number, k: number) {
 }
 
 // ---- bark ----
-let BARK = 0;
+export let BARK = 0;
 /** As `barkAt`; leaves in BARK what is there. */
-function barkSkin(x: number, a: number, r: number, seed: number) {
+export function barkSkin(x: number, a: number, r: number, seed: number) {
   const n = max(5, round((TAU * r) / 2.5)), long = 8.5 * sqrt(max(1, r) / 4), k = seed * 7 + 401, deep = min(1.2, 0.24 * r + 0.1);
   // The furrows wander along the log, and run around a knot.
   let turn = 0.09 * sin(a * 2 + x / 9 + seed) + (0.5 / n) * TAU * wave(x / 6.5, 0.5, k), knot = 9, kx = 0, ka = 0;
@@ -117,7 +113,7 @@ export const barkAt = (x: number, a: number, r: number, seed: number) => barkSki
 /** The same place as a colour of THING_COLOURS. */
 export const barkStuff = (x: number, a: number, r: number, seed: number) => { barkSkin(x, a, r, seed); return BARK; };
 /** Growth rings on a sawn end: groove from 0 to 1 at `d` from the heart and angle a. `BARK` is what is there. */
-function ringsAt(d: number, a: number, r: number, seed: number) {
+export function ringsAt(d: number, a: number, r: number, seed: number) {
   const q = d * (1 + 0.05 * sin(a * 2 + seed) + 0.03 * sin(a * 5 + seed * 3)), rim = r - min(1, 0.22 * r), step = clamp(r / 3.2, 1.1, 2.2);
   if (q > rim) { BARK = tone(bark, 0.25); return 0.35; }
   const ring = (0.5 + 0.5 * cos((q * TAU) / step)) ** 2, crack = [0.7, 2.9, 4.6].some((c, i) => abs(sin((a - c - seed) / 2)) * 2 * d < 0.2 * (1 - (d / rim) * 0.6) && cos(a - c - seed) > 0 && d < rim * (0.9 - 0.2 * i));
@@ -127,10 +123,12 @@ function ringsAt(d: number, a: number, r: number, seed: number) {
 
 // ---- things on a plan ----
 /** One thing: where it lies and which way it points, how far it reaches, and its height at a place on it, below 0 where it is not. It sets MADE. */
-interface Thing { x: number; y: number; c: number; s: number; r: number; up: (x: number, y: number) => number }
-let MADE = 0;
+export interface Thing { x: number; y: number; c: number; s: number; r: number; up: (x: number, y: number) => number }
+export let MADE = 0;
+/** Says what a thing is made of at the place asked for. */
+export const paint = (stuff: number) => { MADE = stuff; };
 /** The things near a place, found through a grid of squares. */
-class Heap {
+export class Heap {
   private squares = new Map<number, Thing[]>();
   private side = 5;
   constructor(list: Thing[]) {
@@ -157,7 +155,7 @@ class Heap {
 }
 
 /** The piece as the things see it. */
-interface Plan {
+export interface Plan {
   o: OffroadSettings;
   site: OffroadSite;
   /** Size over the usual 8 mm, dice, body of the pads and depth of the fine relief, mm. */
@@ -179,6 +177,8 @@ interface Plan {
   plan: (s: number, v: number) => [number, number];
   lay: (s: number, v: number, a: number, r: number, up: Thing['up']) => Thing;
 }
+/** What one thing by itself has to go by. */
+export type Bench = Pick<Plan, 'z' | 'k' | 'B' | 'D' | 'plan' | 'lay'>;
 /** Where we are: along and across, on the flat plan, from the nearest slot, and the cut that a thing gets here (mm above the skin). */
 interface Here { s: number; v: number; x: number; y: number; u: number; turn: number; cut: number }
 /** Height of the soil and of the thing on it (below 0: none), in mm above the skin, and what they are made of. */
@@ -186,11 +186,11 @@ type Laid = [number, number, number, number];
 type Maker = (p: Plan) => (h: Here) => Laid;
 
 /** Rolls the height of an edge off: e is how far inside it, r how round. */
-const rolled = (e: number, r: number) => (e >= r ? 0 : r - sqrt(max(0, r * r - (r - e) ** 2)));
+export const rolled = (e: number, r: number) => (e >= r ? 0 : r - sqrt(max(0, r * r - (r - e) ** 2)));
 const roomIn = (q: { from: number; to: number; ends: [boolean, boolean] }, free = 1) => [q.from + (q.ends[0] ? free + 1.5 : free), q.to - (q.ends[1] ? free + 1.5 : free)] as const;
 
 /** A broken stone: flat faces cut at random round a middle. */
-function lump(p: Plan, s: number, v: number, r: number, high: number, k: number, kind: number, flat = 0.4): Thing {
+export function lump(p: Bench, s: number, v: number, r: number, high: number, k: number, kind: number, flat = 0.4): Thing {
   const n = 7, a0 = dice(k, 1, p.k) * TAU, face = Array.from({ length: n }, (_, i) => {
     const a = a0 + ((i + 0.6 * dice(k, 10 + i, p.k)) * TAU) / n, d = r * (0.62 + 0.33 * dice(k, 20 + i, p.k)), up = (high * (0.7 + 1.5 * dice(k, 30 + i, p.k))) / (r * (1 - flat));
     return [cos(a) * up, sin(a) * up, d * up];
@@ -203,8 +203,8 @@ function lump(p: Plan, s: number, v: number, r: number, high: number, k: number,
   });
 }
 /** A round bar through points with a height and a radius each: a bone, a root, a steel bar. */
-type Knot = readonly [s: number, v: number, z: number, r: number];
-function rod(p: Plan, line: readonly Knot[], up: (x: number, y: number, along: number, d: number, r: number) => number): Thing[] {
+export type Knot = readonly [s: number, v: number, z: number, r: number];
+export function rod(p: Bench, line: readonly Knot[], up: (x: number, y: number, along: number, d: number, r: number) => number): Thing[] {
   const out: Thing[] = [];
   let run = 0;
   for (let i = 1; i < line.length; i++) {
@@ -327,28 +327,31 @@ const steps: Maker = ({ site, k, B, D, mid, run, ends, lay }) => {
 };
 
 // ---- tyres ----
+/** A tyre on its side, with another tread and wear for every `me`. */
+export function tyreThing({ z, k, B, D, lay }: Bench, me: number, s: number, v: number, small = 1): Thing {
+  const R = 11.6 * z;
+  const E = (j: number) => dice(me, j, k), a = E(1) * TAU, lean = 0.06 * B * E(2), ln = [cos(E(3) * TAU) * lean, sin(E(3) * TAU) * lean], high = B * (0.86 + 0.14 * E(4)), wide = 7.3 * z, lugs = 2 * round(13 * sqrt(z)), worn = 0.4 + 0.6 * E(5), text = E(6) * TAU;
+  return lay(s, v, a, R + 0.2, (x0, y0) => {
+    const x = x0 / small, y = y0 / small, d = hypot(x, y), q = R - d, th = atan2(y, x);
+    if (q <= 0 || q >= wide) return -1;
+    const t = q / wide, turn = (th / TAU) * lugs, f = turn - floor(turn), odd = floor(turn) & 1;
+    // A round shoulder with the lugs of the tread, the bulge of the side wall, and the bead round the hole.
+    const body = t < 0.3 ? sqrt(1 - ((0.3 - t) / 0.3) ** 2) : t < 0.78 ? 1 - 0.1 * ((t - 0.3) / 0.48) ** 2 : 0.9 * sqrt(max(0, 1 - ((t - 0.78) / 0.24) ** 2));
+    let h = high * (0.12 + 0.88 * body) + (ln[0] * x + ln[1] * y) / R - lean, light = 0.3;
+    const groove = t < (odd ? 0.3 : 0.4) && f > 0.64 + 0.03 * odd ? 1 : 0;
+    h -= D * (1.25 * worn * groove);
+    const ring = (c: number, w: number) => ease(1.4 - abs(t - c) / w);
+    const mark = t > 0.5 && t < 0.63 && cos(th - text) > 0.35 ? (sin(th * 31 * sqrt(z)) > -0.1 && sin(th * 11 + 2) > -0.75 ? 0.55 : 0) : 0;
+    h += D * (0.35 * ring(0.45, 0.028) + 0.35 * ring(0.68, 0.028) + mark - 0.6 * ring(0.79, 0.03) - 0.55);
+    light = 0.28 + 0.5 * mark + 0.25 * ring(0.45, 0.03) + 0.25 * ring(0.68, 0.03) - 0.3 * groove + 0.25 * wave(x / 5 + me, y / 5, k + 1) + 0.15 * (t < 0.3 ? 1 : 0);
+    MADE = tone(rubber, light);
+    return h;
+  });
+}
 const tyres: Maker = (p) => {
-  const { z, k, B, D, from, to, strips, lay } = p, list: Thing[] = [], R = 11.6 * z, pitch = 25 * z;
+  const { z, k, B, D, from, to, strips } = p, list: Thing[] = [], R = 11.6 * z, pitch = 25 * z;
   let id = 0;
-  const tyre = (s: number, v: number, small = 1) => {
-    const me = id++, E = (j: number) => dice(me, j, k), a = E(1) * TAU, lean = 0.06 * B * E(2), ln = [cos(E(3) * TAU) * lean, sin(E(3) * TAU) * lean], high = B * (0.86 + 0.14 * E(4)), wide = 7.3 * z, lugs = 2 * round(13 * sqrt(z)), worn = 0.4 + 0.6 * E(5), text = E(6) * TAU;
-    list.push(lay(s, v, a, R + 0.2, (x0, y0) => {
-      const x = x0 / small, y = y0 / small, d = hypot(x, y), q = R - d, th = atan2(y, x);
-      if (q <= 0 || q >= wide) return -1;
-      const t = q / wide, turn = (th / TAU) * lugs, f = turn - floor(turn), odd = floor(turn) & 1;
-      // A round shoulder with the lugs of the tread, the bulge of the side wall, and the bead round the hole.
-      const body = t < 0.3 ? sqrt(1 - ((0.3 - t) / 0.3) ** 2) : t < 0.78 ? 1 - 0.1 * ((t - 0.3) / 0.48) ** 2 : 0.9 * sqrt(max(0, 1 - ((t - 0.78) / 0.24) ** 2));
-      let h = high * (0.12 + 0.88 * body) + (ln[0] * x + ln[1] * y) / R - lean, light = 0.3;
-      const groove = t < (odd ? 0.3 : 0.4) && f > 0.64 + 0.03 * odd ? 1 : 0;
-      h -= D * (1.25 * worn * groove);
-      const ring = (c: number, w: number) => ease(1.4 - abs(t - c) / w);
-      const mark = t > 0.5 && t < 0.63 && cos(th - text) > 0.35 ? (sin(th * 31 * sqrt(z)) > -0.1 && sin(th * 11 + 2) > -0.75 ? 0.55 : 0) : 0;
-      h += D * (0.35 * ring(0.45, 0.028) + 0.35 * ring(0.68, 0.028) + mark - 0.6 * ring(0.79, 0.03) - 0.55);
-      light = 0.28 + 0.5 * mark + 0.25 * ring(0.45, 0.03) + 0.25 * ring(0.68, 0.03) - 0.3 * groove + 0.25 * wave(x / 5 + me, y / 5, k + 1) + 0.15 * (t < 0.3 ? 1 : 0);
-      MADE = tone(rubber, light);
-      return h;
-    }));
-  };
+  const tyre = (s: number, v: number, small = 1) => list.push(tyreThing(p, id++, s, v, small));
   const fits = strips(p.mid).map((q) => roomIn(q, 0.4)).every(([a, b]) => b - a >= 1.7 * R || b - a < 0.9 * R);
   const count = max(1, floor((to - from - 14) / pitch)), first = (from + to) / 2 - ((count - 1) * pitch) / 2;
   for (let i = 0; i < count; i++) {
@@ -417,33 +420,38 @@ const boards: Maker = ({ o, site, k, B, D, mid, run }) => {
 };
 
 // ---- sandbags ----
-const sacks: Maker = ({ site, z, k, B, D, mid, strips, lay }) => {
-  const list: Thing[] = [], a = 10.6 * z;
+/** A filled sack, half as wide as hx and half as long as hy, tied at one end. */
+export function sackThing({ z, k, B, D, lay }: Bench, me: number, s: number, v: number, hx: number, hy: number, high: number, turn: number): Thing {
+  const E = (m: number) => dice(me, m, k + 1), tie = E(3) < 0.5 ? 1 : -1, light = E(4), bend = (E(5) - 0.5) * 1.6 * z, seam = (E(6) < 0.5 ? -1 : 1) * hx * (0.5 + 0.12 * E(9));
+  const thick = min(high * 0.95, 0.62 * B + 0.5), neck = hy - 2.6 * z;
+  return lay(s, v, turn, hypot(hx, hy) + 1, (x0, y0) => {
+    const y = y0 * tie, x = x0 - bend * (1 - (y / hy) ** 2) + bend * 0.5, q0 = abs(y) / hy;
+    if (q0 >= 1) return -1;
+    // The tied end is choked by its cord, with a frill beyond it.
+    const choke = 1 - 0.34 * exp(-(((y - neck) / (0.85 * z)) ** 2)) - (y > neck ? 0.18 : 0), w = hx * choke * (1 - 0.1 * q0 ** 4) * (y < 0 ? min(1, 1.15 * sqrt(max(0, 1 - q0 ** 9))) : 1), p = abs(x) / w;
+    if (p >= 1) return -1;
+    const end = y > neck ? 0.62 + 0.08 * cos((y - neck) / z) : min(1, sqrt(max(0, 1 - q0 ** (y > 0 ? 5 : 7))) + 0.05), full = sqrt(1 - p ** 2.5) * end;
+    let h = high - thick * (1 - full), dark = 0;
+    // Folds pull towards the ends, the filling sags, and the cloth has a weave.
+    const pull = ease((q0 - 0.45) * 2.4), fold = pull * abs(sin((x / hx) * (5 + 3 * light) + 1.4 * wave(y / 4, me, k + 2))) ** 3, sag = 0.5 * wave(x / 4.6 + me, y / 6.5, k + 3), dent = ease(1.6 * wave(x / 9 + me * 2, y / 2.7, k + 4) - 0.25);
+    const weave = sin((x * TAU) / 1.3) * sin((y * TAU) / 1.3), s = abs(x - seam), sewn = s < 0.5 && y < neck - 1 ? 1 : 0, stitch = sewn ? 0.35 * sin((y * TAU) / 1.6) : 0;
+    const cord = abs(y - neck) < 0.5 * z ? 0.5 : 0;
+    h += D * (sag * 0.7 - 0.6 * fold - 0.45 * dent + 0.055 * weave + stitch * 0.7 + cord - 0.25);
+    dark = 0.55 * fold + 0.35 * dent + (cord ? 0.5 : 0) + (stitch < 0 ? 0.25 : 0);
+    MADE = tone(sack, 0.42 + 0.35 * light + 0.3 * sag + 0.07 * weave - dark - 0.35 * p ** 6);
+    return h;
+  });
+}
+const sacks: Maker = (p) => {
+  const { site, z, k, B, D, mid, strips } = p, list: Thing[] = [], a = 10.6 * z;
   let id = 0;
   for (let i = -2; i < 3; i++)
     strips(mid + i * a).forEach((q, g) => {
       const [lo, hi] = roomIn(q, 0.8), n = max(1, round((hi - lo) / (21 * z))), cuts = Array.from({ length: n + 1 }, (_, j) => lo + ((hi - lo) * (j + (j && j < n ? (dice(i, g * 9 + j, k) - 0.5) * 0.4 + (i & 1 ? 0.12 : -0.12) : 0))) / n);
       if (hi - lo < 5) return;
       for (let j = 0; j < n; j++) {
-        const me = id++, E = (m: number) => dice(me, m, k + 1), hy = (cuts[j + 1] - cuts[j]) / 2 + 0.2, hx = a * (0.56 + 0.05 * E(1)) * fan(site, (cuts[j] + cuts[j + 1]) / 2), high = B * (1 - 0.2 * abs(i)) * (0.94 + 0.06 * E(2)), tie = E(3) < 0.5 ? 1 : -1, light = E(4), bend = (E(5) - 0.5) * 1.6 * z, seam = (E(6) < 0.5 ? -1 : 1) * hx * (0.5 + 0.12 * E(9)), turn = (E(7) - 0.5) * 0.1 * min(1, 12 / hy);
-        const thick = min(high * 0.95, 0.62 * B + 0.5), neck = hy - 2.6 * z;
-        list.push(lay(mid + i * a + (E(8) - 0.5) * z, (cuts[j] + cuts[j + 1]) / 2, turn, hypot(hx, hy) + 1, (x0, y0) => {
-          const y = y0 * tie, x = x0 - bend * (1 - (y / hy) ** 2) + bend * 0.5, q0 = abs(y) / hy;
-          if (q0 >= 1) return -1;
-          // The tied end is choked by its cord, with a frill beyond it.
-          const choke = 1 - 0.34 * exp(-(((y - neck) / (0.85 * z)) ** 2)) - (y > neck ? 0.18 : 0), w = hx * choke * (1 - 0.1 * q0 ** 4) * (y < 0 ? min(1, 1.15 * sqrt(max(0, 1 - q0 ** 9))) : 1), p = abs(x) / w;
-          if (p >= 1) return -1;
-          const end = y > neck ? 0.62 + 0.08 * cos((y - neck) / z) : min(1, sqrt(max(0, 1 - q0 ** (y > 0 ? 5 : 7))) + 0.05), full = sqrt(1 - p ** 2.5) * end;
-          let h = high - thick * (1 - full), dark = 0;
-          // Folds pull towards the ends, the filling sags, and the cloth has a weave.
-          const pull = ease((q0 - 0.45) * 2.4), fold = pull * abs(sin((x / hx) * (5 + 3 * light) + 1.4 * wave(y / 4, me, k + 2))) ** 3, sag = 0.5 * wave(x / 4.6 + me, y / 6.5, k + 3), dent = ease(1.6 * wave(x / 9 + me * 2, y / 2.7, k + 4) - 0.25);
-          const weave = sin((x * TAU) / 1.3) * sin((y * TAU) / 1.3), s = abs(x - seam), sewn = s < 0.5 && y < neck - 1 ? 1 : 0, stitch = sewn ? 0.35 * sin((y * TAU) / 1.6) : 0;
-          const cord = abs(y - neck) < 0.5 * z ? 0.5 : 0;
-          h += D * (sag * 0.7 - 0.6 * fold - 0.45 * dent + 0.055 * weave + stitch * 0.7 + cord - 0.25);
-          dark = 0.55 * fold + 0.35 * dent + (cord ? 0.5 : 0) + (stitch < 0 ? 0.25 : 0);
-          MADE = tone(sack, 0.42 + 0.35 * light + 0.3 * sag + 0.07 * weave - dark - 0.35 * p ** 6);
-          return h;
-        }));
+        const me = id++, E = (m: number) => dice(me, m, k + 1), hy = (cuts[j + 1] - cuts[j]) / 2 + 0.2, hx = a * (0.56 + 0.05 * E(1)) * fan(site, (cuts[j] + cuts[j + 1]) / 2), high = B * (1 - 0.2 * abs(i)) * (0.94 + 0.06 * E(2)), turn = (E(7) - 0.5) * 0.1 * min(1, 12 / hy);
+        list.push(sackThing(p, me, mid + i * a + (E(8) - 0.5) * z, (cuts[j] + cuts[j + 1]) / 2, hx, hy, high, turn));
       }
     });
   const heap = new Heap(list), low = 0.04 * B, reach = 2.5 * a;
@@ -523,35 +531,31 @@ function within(p: number[][], x: number, y: number) {
   }
   return inside ? sqrt(best) : -sqrt(best);
 }
-const bones: Maker = (p) => {
-  const { site, k, B, D, from, to, mid, strips, lay } = p, list: Thing[] = [], all = strips(mid).map((q) => ({ ...q, room: q.to - q.from })), length = to - from;
-  // The skeleton lies in the widest strip, as near the middle as can be, so that no slot runs through its spine or its head.
-  const main = all.reduce((a, b) => (b.room > a.room + 1 || (b.room > a.room - 1 && abs(b.from + b.to) < abs(a.from + a.to)) ? b : a)), room = main.room - 3, axis = (main.from + main.to) / 2;
-  const most = min(room / 23, length / 62), z = p.z > most ? most * (1.2 - (0.2 * most) / p.z) : p.z, way = dice(1, 1, k) < 0.5 ? -1 : 1, flip = dice(1, 2, k) < 0.5 ? -1 : 1;
-  const pitted = (x: number, y: number, along: number, d: number, r: number) => {
-    const spot = wave(x / 3.1, y / 3.1, k + 1), line = abs(wave(along / 7, y / 0.9 + along * 0.02, k + 2)), crack = line < 0.1 ? 1 - line / 0.1 : 0, pore = ease((wave(x / 1.1, y / 1.1, k + 3) - 0.4) * 4);
-    MADE = tone(bone, 0.78 + 0.35 * spot - 0.4 * crack - 0.3 * pore - 0.45 * (d / r) ** 4);
-    return D * (0.3 * crack + 0.3 * pore + 0.12 * (0.5 + spot));
-  };
-  const add = (line: readonly Knot[]) => list.push(...rod(p, line, pitted));
-  /** A long bone: a shaft that is thinner in the middle, a round head on a neck, two knuckles at the other end. */
-  const long = (s: number, v: number, a: number, size: number, r: number, bent = 0.05) => {
-    const c = cos(a), q = sin(a), at = (x: number, y: number, h: number, w: number): Knot => [s + x * c - y * q, v + x * q + y * c, h * B, w];
-    const zc = (w: number, top: number) => top - w / B, half = size / 2;
-    add([-0.42, -0.25, -0.05, 0.15, 0.32, 0.43].map((t) => { const w = r * (0.82 + 2.1 * t * t); return at(t * size, bent * size * (1 - 5 * t * t), zc(w, 0.7 + 0.1 * t), w); }));
-    add([at(-half * 0.86, 0, zc(r * 1.2, 0.78), r * 1.2), at(-half * 0.95, r * 1.5, zc(r * 1.3, 0.86), r * 1.35)]);
-    add([at(-half * 0.84, -r * 0.9, zc(r, 0.7), r * 1.05), at(-half * 0.7, -r * 1.25, zc(r * 0.8, 0.6), r * 0.7)]);
-    for (const y of [-1, 1]) add([at(half * 0.8, y * r * 0.75, zc(r * 1.2, 0.8), r * 1.15), at(half * 0.95, y * r * 1.05, zc(r * 1.2, 0.86), r * 1.25)]);
-  };
-  // Along the skeleton: the skull first, then neck, ribs, hips and tail. A long piece gets a longer tail, not a larger beast.
-  const skull = min(33 * z, room / 0.72), beast = min(length - 12, 150 * z), start = mid + (way * beast) / 2, S = (t: number) => start - way * t, tail = beast;
-  const bow = max(0, min(7 * z, room / 2 - 7 * z)), neck = skull * 0.93, line = (t: number) => axis + flip * (bow * sin(((t - neck) / (tail - neck)) * 4.4) - (0.03 * skull) * exp(-(t - neck) / 8));
-  // ---- skull, seen from the side with its jaw open ----
+/** The surface of a bone for `rod`: pores and drying cracks. */
+export const boneSkin = ({ k, D }: Bench) => (x: number, y: number, along: number, d: number, r: number) => {
+  const spot = wave(x / 3.1, y / 3.1, k + 1), line = abs(wave(along / 7, y / 0.9 + along * 0.02, k + 2)), crack = line < 0.1 ? 1 - line / 0.1 : 0, pore = ease((wave(x / 1.1, y / 1.1, k + 3) - 0.4) * 4);
+  MADE = tone(bone, 0.78 + 0.35 * spot - 0.4 * crack - 0.3 * pore - 0.45 * (d / r) ** 4);
+  return D * (0.3 * crack + 0.3 * pore + 0.12 * (0.5 + spot));
+};
+/** A long bone: a shaft that is thinner in the middle, a round head on a neck, two knuckles at the other end. */
+export function longBone(p: Bench, s: number, v: number, a: number, size: number, r: number, bent = 0.05): Thing[] {
+  const { B } = p, list: Thing[] = [], skin = boneSkin(p), add = (line: readonly Knot[]) => list.push(...rod(p, line, skin));
+  const c = cos(a), q = sin(a), at = (x: number, y: number, h: number, w: number): Knot => [s + x * c - y * q, v + x * q + y * c, h * B, w];
+  const zc = (w: number, top: number) => top - w / B, half = size / 2;
+  add([-0.42, -0.25, -0.05, 0.15, 0.32, 0.43].map((t) => { const w = r * (0.82 + 2.1 * t * t); return at(t * size, bent * size * (1 - 5 * t * t), zc(w, 0.7 + 0.1 * t), w); }));
+  add([at(-half * 0.86, 0, zc(r * 1.2, 0.78), r * 1.2), at(-half * 0.95, r * 1.5, zc(r * 1.3, 0.86), r * 1.35)]);
+  add([at(-half * 0.84, -r * 0.9, zc(r, 0.7), r * 1.05), at(-half * 0.7, -r * 1.25, zc(r * 0.8, 0.6), r * 0.7)]);
+  for (const y of [-1, 1]) add([at(half * 0.8, y * r * 0.75, zc(r * 1.2, 0.8), r * 1.15), at(half * 0.95, y * r * 1.05, zc(r * 1.2, 0.86), r * 1.25)]);
+  return list;
+}
+/** A skull seen from the side with its jaw open, `skull` mm long: `way` is where the snout points, `flip` the side of the jaw. */
+export function skullThings(p: Bench, s: number, v: number, skull: number, way: number, flip: number): Thing[] {
+  const { k, B, D, lay } = p, list: Thing[] = [];
   const upper = smooth(SKULL, 2), lower = smooth(JAW, 2), open = 0.2, hinge = [0.1, -0.1], co = cos(open), so = sin(open), shift = 0.09;
   // Points of the skull are drawn with the snout to +x; `way` turns it, `flip` says which side the jaw is on.
-  const place = (x: number, y: number): [number, number] => [S(skull * (1 - x)), axis + flip * (y - shift) * skull];
+  const place = (x: number, y: number): [number, number] => [s + way * (x - 0.5) * skull, v + flip * (y - shift) * skull];
   const jaw = (x: number, y: number): [number, number] => [hinge[0] + x * co + y * so - 0.03, hinge[1] - x * so + y * co];
-  const [cs, cv] = place(0.5, shift), beastly = lay(cs, cv, 0, skull * 0.66, (x0, y0) => {
+  const beastly = lay(s, v, 0, skull * 0.66, (x0, y0) => {
     const x = (x0 * way) / skull + 0.5, y = (y0 * flip) / skull + shift, rough = D ? 0.006 * wave(x * 22, y * 22, k + 5) : 0;
     let e = within(upper, x, y) + rough, h = -1;
     if (e > 0) {
@@ -582,13 +586,27 @@ const bones: Maker = (p) => {
   list.push(beastly);
   // Teeth: long ones in the middle of the row, bent back.
   const tooth = (at: (x: number, y: number) => [number, number], x: number, y: number, size: number, dir: number, w: number) => {
-    const p3 = [[0, 0], [-0.12, 0.55], [-0.42, 1]].map(([a, b], i): Knot => { const [s, v] = at(x + a * size, y + dir * b * size); return [s, v, B * (0.5 - 0.1 * i) - w * 0.3, w * [1, 0.78, 0.3][i]]; });
+    const p3 = [[0, 0], [-0.12, 0.55], [-0.42, 1]].map(([a, b], i): Knot => { const [ts, tv] = at(x + a * size, y + dir * b * size); return [ts, tv, B * (0.5 - 0.1 * i) - w * 0.3, w * [1, 0.78, 0.3][i]]; });
     list.push(...rod(p, p3, (_x, _y, _a, d, r) => { MADE = tone(bone, 1 - 0.35 * (d / r) ** 3); return 0; }));
   };
   const width = max(0.55, 0.0185 * skull);
   for (let i = 0; i < 11; i++) { const t = i / 10, x = 0.45 + 0.51 * t, big = (0.05 + 0.055 * sin(PI * min(1, 0.25 + 0.75 * t)) + 0.015 * dice(i, 1, k + 9)) * (dice(i, 2, k + 9) < 0.12 ? 0.4 : 1); tooth(place, x, 0.012 - 0.03 * sin(PI * t), big, -1, width); }
   const low = (x: number, y: number) => { const [a, b] = jaw(x, y); return place(a, b); };
   for (let i = 0; i < 9; i++) { const t = i / 8; tooth(low, 0.46 + 0.46 * t, -0.012, 0.05 + 0.025 * sin(PI * t) + 0.012 * dice(i, 3, k + 9), 1, width * 0.9); }
+  return list;
+}
+const bones: Maker = (p) => {
+  const { site, k, B, D, from, to, mid, strips, lay } = p, list: Thing[] = [], all = strips(mid).map((q) => ({ ...q, room: q.to - q.from })), length = to - from;
+  // The skeleton lies in the widest strip, as near the middle as can be, so that no slot runs through its spine or its head.
+  const main = all.reduce((a, b) => (b.room > a.room + 1 || (b.room > a.room - 1 && abs(b.from + b.to) < abs(a.from + a.to)) ? b : a)), room = main.room - 3, axis = (main.from + main.to) / 2;
+  const most = min(room / 23, length / 62), z = p.z > most ? most * (1.2 - (0.2 * most) / p.z) : p.z, way = dice(1, 1, k) < 0.5 ? -1 : 1, flip = dice(1, 2, k) < 0.5 ? -1 : 1;
+  const pitted = boneSkin(p), add = (line: readonly Knot[]) => list.push(...rod(p, line, pitted));
+  const long = (...q: [number, number, number, number, number, number?]) => list.push(...longBone(p, ...q));
+  // Along the skeleton: the skull first, then neck, ribs, hips and tail. A long piece gets a longer tail, not a larger beast.
+  const skull = min(33 * z, room / 0.72), beast = min(length - 12, 150 * z), start = mid + (way * beast) / 2, S = (t: number) => start - way * t, tail = beast;
+  const bow = max(0, min(7 * z, room / 2 - 7 * z)), neck = skull * 0.93, line = (t: number) => axis + flip * (bow * sin(((t - neck) / (tail - neck)) * 4.4) - (0.03 * skull) * exp(-(t - neck) / 8));
+  const cs = S(skull * 0.5), cv = axis;
+  list.push(...skullThings(p, cs, cv, skull, way, flip));
   // ---- spine: neck, back, hips, tail ----
   const spine: { t: number; w: number; kind: number }[] = [], back = tail - neck;
   for (let t = neck + 1.5 * z, i = 0; t < tail - 2; i++) {
