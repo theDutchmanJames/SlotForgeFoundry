@@ -358,6 +358,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
         if (w < lowest) lowest = w;
       }
   lowest = min(lowest, highest - 0.05);
+  const banks = { outer: offroadBankOn(o, 'outer'), inner: offroadBankOn(o, 'inner') };
   const body = top - OFFROAD_SKIN, grain = min(body * 0.4, (o.offroadRough / 100) * 0.6), between = o.offroadBetween / 100;
   return (s, v) => {
     const at = spot(s, v), [w, relief, stuff] = draw(at), { u } = at;
@@ -379,7 +380,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     const uneven = 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60);
     let side = 1;
     if (o.offroadWidth === 'strip') side = ease((clear + o.offroadStrip - u) / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven)));
-    else if (o.offroadRim === 'slope' && outside && !offroadBankOn(o, v > 0 ? 'outer' : 'inner')) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven));
+    else if (o.offroadRim === 'slope' && outside && !(v > 0 ? banks.outer : banks.inner)) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven));
     const slope = o.offroadSlotSlope ? ease(0.2 + (0.8 * (u - clear)) / (o.offroadSlotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
     const fine = max(0, min(relief, body * 0.4));
     return [stuff === OFFROAD_STUFF.water ? OFFROAD_SKIN : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope), stuff];

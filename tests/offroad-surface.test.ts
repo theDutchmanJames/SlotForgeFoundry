@@ -38,7 +38,7 @@ test('one lane or one side covers only that', () => {
   assert.deepEqual(offroadStrips({ ...o, offroadLanes: '2', offroadWheels: 'outer' }, at).map((x) => [x.from, x.to]), [[40, 70]]);
 });
 test('two pieces meet at the same height, and a faded end runs out', () => {
-  const at = site(), g = offroadGround({ ...offroadStart('dunes', 'flow'), offroadRough: 0, offroadEnd: 'out' }, at), h = offroadGround({ ...offroadStart('rocky', 'bed'), offroadRough: 0, offroadHeight: 7 }, site(100));
+  const at = site(), g = offroadGround({ ...offroadStart('dunes', 'flow'), offroadHeight: 7, offroadRough: 0, offroadEnd: 'out' }, at), h = offroadGround({ ...offroadStart('rocky', 'bed'), offroadRough: 0, offroadHeight: 7 }, site(100));
   for (const v of [-15, 0, 12]) { assert.ok(Math.abs(g(-100, v)[0] - h(-50, v)[0]) < 0.02); assert.ok(g(100, v)[0] < OFFROAD_SKIN + 0.01); }
 });
 test('a patch lies where it is put and stays on the piece', () => {

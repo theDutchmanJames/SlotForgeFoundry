@@ -5,7 +5,8 @@
 //   - loose pads on a flat road: the wheels climb, the slot stays where it is,
 //     so the guide has to reach down. How high depends on the car.
 //   - a hill: the road, its slot and its braid rise together, so the guide
-//     stays in the slot and an ordinary car can follow it too.
+//     stays in the slot. A low car still grounds on a short, high top: a longer
+//     piece, or a way up and a way down apart, lets it over a higher hill.
 // A pad covers the whole piece, or is a short patch somewhere on it.
 //
 // This file holds the settings and what they mean. The shape of the ground is
@@ -188,15 +189,15 @@ export const OFFROAD_CHOICES = Object.freeze({
 
 /** Good starting values for a surface: what its type wants, over the defaults. The page sets these when a type is chosen. */
 export const OFFROAD_START: Readonly<Record<string, Partial<OffroadSettings>>> = Object.freeze({
-  dunes: { offroadHeight: 7, offroadWave: 130, offroadRough: 35 },
-  road: { offroadHill: 11, offroadRough: 35, offroadWave: 130 },
+  dunes: { offroadHeight: 6.5, offroadWave: 130, offroadRough: 60 },
+  road: { offroadHill: 10, offroadRough: 60, offroadWave: 130 },
   rocky: { offroadHeight: 4, offroadWave: 110, offroadSize: 17, offroadRough: 55 },
   sandy: { offroadHeight: 4, offroadWave: 90, offroadRough: 50 },
   wood: { offroadHeight: 5, offroadWave: 100, offroadSize: 5, offroadRough: 50, offroadCount: 9 },
   path: { offroadHeight: 3, offroadWave: 90, offroadSize: 5, offroadRough: 55 },
   snow: { offroadHeight: 4, offroadWave: 110, offroadRough: 45 },
   mud: { offroadHeight: 4, offroadWave: 100, offroadSize: 14, offroadRough: 55 },
-  cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 10, offroadRough: 45, offroadDiff: 10 },
+  cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 9, offroadRough: 45, offroadDiff: 10 },
   obst: { offroadHeight: 4, offroadWave: 90, offroadSize: 8, offroadRough: 45, offroadDiff: 10, offroadFall: 10 },
   logs: { offroadCount: 3, offroadSpacing: 14, offroadRun: 'patch', offroadLength: 60, offroadStart: 'out', offroadEnd: 'out' },
 });
