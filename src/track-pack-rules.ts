@@ -1,5 +1,6 @@
 import { defaultTrack } from './track.ts';
 import { braidSpan } from './geometry/solids.ts';
+import { hillFor } from './geometry/offroad-hill.ts';
 import { TRACKSIDE_DEFAULTS, validateTrackside } from './geometry/trackside.ts';
 import { validatePaint } from './geometry/paint-guides.ts';
 import { MARKING_DEFAULTS, markingsOf } from './markings-controls.ts';
@@ -194,13 +195,15 @@ export function validatePackOffroad(offroad: any, lanes = 8): PackOffroad {
 /**
  * The off-road settings the rule of a pack gives a plain straight or corner. A
  * piece that cannot carry the surface keeps a flat, plain road: a corner under
- * a hill, a sloped piece, a starting grid. It still has the holes when the
+ * a hill or too short for one, a sloped piece, a starting grid. It still has the holes when the
  * pack has them everywhere. Nothing at all: the piece has no such settings.
  */
 export function packOffroadParams(offroad: Partial<PackOffroad> | undefined, params: Parameters<typeof carriesOffroad>[0]) {
   const rule = offroadSettings(offroad ?? {});
-  const want = !hasOffroad(rule) || carriesOffroad(params, rule)
-    ? rule
+  // A short straight gets a lower hill, or none.
+  const hill = isHill(rule) ? hillFor(rule, (params as { length?: number }).length ?? 200) : rule.offroadHill;
+  const want = !hasOffroad(rule) || (hill && carriesOffroad(params, rule))
+    ? { ...rule, offroadHill: hill }
     : { ...rule, offroadKind: 'none', offroadType: 'none', offroadHoles: isHill(rule) ? 'needed' : rule.offroadHoles };
   return idleOffroad(want) ? Object.fromEntries(OFFROAD_KEYS.map((key) => [key, undefined])) : { ...want };
 }

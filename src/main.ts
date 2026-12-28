@@ -138,6 +138,7 @@ import {
   changedPackSections,
   packDifferences,
   packSectionFrom,
+  packOffroadParams,
   PACK_SECTION_TAB,
   takesPackSection,
   withPackSections,
@@ -2564,6 +2565,7 @@ async function drawTrack(
           ...collection?.rules.trackside,
           ...collection?.rules.markings,
           ...collection?.rules.texture,
+          ...(collection?.rules.offroad && packOffroadParams(collection.rules.offroad, { kind: 'straight' })),
           ...(collection?.rules.lanes === 1 && seamClips != null && {
             connectorCounts: { seamClips },
           }),
@@ -4604,6 +4606,7 @@ const PACK_SECTION_SETTERS = {
   markings: ['setMarkings', 'lines and kerbs'],
   texture: ['setTexture', 'road surface'],
   trackside: ['setTrackside', 'trackside'],
+  offroad: ['setOffroad', 'off-road surface'],
 } as const;
 // Applies the edit to this piece, then makes it the pack's: the shared
 // profile and dimensions it changed, and its borders, lines, texture or
@@ -4992,6 +4995,7 @@ function exportMenu() {
   );
   const borders = visibleModel.filter((p) => p.role === 'border');
   const supports = visibleModel.filter((p) => p.role === 'support');
+  const offroad = visibleModel.filter((p) => p.role === 'offroad');
   const barriers = visibleModel.filter((p) => p.role === 'barrier' || p.role === 'fence');
   const track = project.mode === 'track';
   const hasKeepers = track && visibleModel.some((p) => p.role === 'retainer');
@@ -5057,6 +5061,16 @@ function exportMenu() {
             'Barriers and fences only · ZIP',
             barriers.length +
               (barriers.length === 1 ? ' part' : ' parts') +
+              ', each in its own STL.',
+            'layers',
+          )
+        : '') +
+      (track && offroad.length
+        ? row(
+            'export-offroad',
+            'Off-road parts only · ZIP',
+            offroad.length +
+              (offroad.length === 1 ? ' part' : ' parts') +
               ', each in its own STL.',
             'layers',
           )
@@ -5620,6 +5634,16 @@ Object.assign(actions, {
       'application/zip',
     );
     status('Barrier STLs exported');
+  },
+  'export-offroad': async () => {
+    closeDialog();
+    await applyForOutput();
+    download(
+      cleanName(project.name) + '-off-road.zip',
+      await call('offroadSTLs', null),
+      'application/zip',
+    );
+    status('Off-road STLs exported');
   },
   'export-supports': async () => {
     closeDialog();

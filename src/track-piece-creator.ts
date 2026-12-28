@@ -26,7 +26,7 @@ import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { fitUneditedPitGrid } from './starting-grid-controls.ts';
 import { ALL_SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
 import { PIECE_CARDS, PIECE_GROUPS, cardNeeds, packHas, pieceCards } from './piece-cards.ts';
-import { applyPackBorders } from './track-pack-rules.ts';
+import { applyPackBorders, applyPackOffroad } from './track-pack-rules.ts';
 import {
   specialControls,
   specialName,
@@ -291,6 +291,8 @@ export function openTrackPieceCreator({
     if (cardId === 'powerFeed') Object.assign(params, { braidFeedSide: 'both', braidFeedLane: 0, braidFeedStations: [0.5] });
     // A new straight or corner has the borders of its pack.
     if (!special && packRules?.borders) applyPackBorders(params, packRules.borders);
+    // And its off-road surface; the wires of a power feed need a plain road.
+    if (!special && cardId !== 'powerFeed' && packRules?.offroad) applyPackOffroad(params, packRules.offroad);
     const adjustment = special ? null : lanes(params, changed);
     if (special) get('[data-lane-editor]').hidden = true;
     if (adjustment) params.laneAdjustment = adjustment;

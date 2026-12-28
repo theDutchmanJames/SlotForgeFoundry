@@ -24,6 +24,7 @@ export const PART_COLOURS: ReadonlyArray<readonly [string, string, string, reado
   ['guardRail', 'Guard rails', 'Trackside extras: posts, rails and W-beams', ['guardRail'], '#c4cad1'],
   ['barrier', 'Barriers', 'Trackside extras: concrete barriers and boards', ['barrier'], '#b9b5aa'],
   ['fence', 'Fences', 'Trackside extras', ['fence'], '#8d949c'],
+  ['offroad', 'Off-road parts', 'Loose surfaces, logs, rails and pins', ['offroad'], '#c9a66b'],
   ['clip', 'Clips and keepers', 'Joining the pieces', ['clip', 'retainer'], '#e5484d'],
   ['support', 'Supports', 'Under bridges and slopes', ['support'], '#727b86'],
 ];

@@ -1,6 +1,7 @@
 // The special pieces a track pack can offer, built from its rules. Track Set's
 // specials shelf and the Planner's Specials tab both read them from here.
 import { defaultTrack, validateTrack } from './track.ts';
+import { OFFROAD_KEYS } from './geometry/offroad.ts';
 import { DIGITAL_SPECIALS, SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
 import type { TrackPack } from './library-database.ts';
 
@@ -73,6 +74,8 @@ export function packEndStopTrack(collection: TrackPack) {
   const track = structuredClone(base);
   Object.assign(track.params, { endStop: true, segments: 1, borderSegments: 1 });
   delete track.params.startingGrid;
+  // The buffer and the wires need a plain road.
+  for (const key of OFFROAD_KEYS) delete track.params[key];
   return track;
 }
 

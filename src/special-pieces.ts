@@ -1,4 +1,5 @@
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
+import { OFFROAD_KEYS } from './geometry/offroad.ts';
 import { racingPlan, isRacingPiece, r0Segments, type RacingPiece } from './special-racing.ts';
 import { PIT_BOX, PIT_OPEN_RUN, gentlePitTransition, pitExitOnly, pitLengthFor, pitOnRoad, pitOpen, pitRoadWidth, validateSpecialJunction } from './geometry/special-junction-layout.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
@@ -252,6 +253,8 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
   // A road surface texture is for plain straights and corners: a special made
   // from a textured straight starts with a plain road.
   for (const key of TEXTURE_KEYS) delete p[key];
+  // So is an off-road surface.
+  for (const key of OFFROAD_KEYS) delete p[key];
   // The pack's plain straight may carry its slot off-centre. A diamond or a
   // pit keeps it when it is the same at both ends, so it joins the
   // straights. Any other special lays out its own lanes about the road

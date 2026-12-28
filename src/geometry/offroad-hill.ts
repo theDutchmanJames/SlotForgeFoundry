@@ -116,6 +116,15 @@ export function hillRelief(p: OffroadInput, site: OffroadSite): (s: number, v: n
 
 // ---- what cannot be made ----
 
+/** The shortest road a hill of this type fits on, mm. */
+export const hillLeast = (p: OffroadInput) => (curveOf(p).offroadType === 'twin' ? 100 : 50);
+/** The tightest top a hill gets on a short piece that only follows the rule of its pack. */
+const SHORT_RADIUS = 40;
+/** The hill of a pack on a road of this length, mm: lower on a short one, and 0 where even the lowest is too sharp. */
+export function hillFor(p: OffroadInput, length: number) {
+  const { offroadHill } = curveOf(p), high = floor(((offroadHill * min(SHORT_RADIUS, hillBend(p, length).crest)) / SHORT_RADIUS) * 10) / 10;
+  return length < hillLeast(p) || high < 2 ? 0 : high;
+}
 export interface HillPiece extends OffroadRoad, Partial<OffroadSettings> {
   height: number;
   slotDepth: number;
@@ -146,8 +155,7 @@ const railInset = (p: HillPiece, side: number) => (bordered(p, side) ? RAIL : RA
 
 export function validateHill(p: HillPiece) {
   if (!isHill(p)) return;
-  const o = offroadSettings(p), { length } = p, site = offroadSite(p), top = p.height + o.offroadHill;
-  const shortest = o.offroadType === 'twin' ? 100 : 50;
+  const o = offroadSettings(p), { length } = p, site = offroadSite(p), top = p.height + o.offroadHill, shortest = hillLeast(o);
   if (length < shortest) throw Error((o.offroadType === 'twin' ? 'Twin logs need' : 'A hill needs') + ' a road at least ' + shortest + ' mm long.');
   if ((p.tracksideSide ?? 'none') !== 'none')
     throw Error('A hill cannot have trackside accessories yet. Set Trackside → Which side of the road to None for this piece.');

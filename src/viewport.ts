@@ -130,6 +130,7 @@ const COLORS: Record<string, number> = {
   barrier: 0xb9b5aa,
   guardRail: 0xc4cad1,
   fence: 0x8d949c,
+  offroad: 0xc9a66b,
   buildingBase: 0x727b86,
   wall: 0xc8c1b0,
   roof: 0x4b5058,
