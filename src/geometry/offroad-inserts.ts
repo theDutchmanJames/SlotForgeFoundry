@@ -56,6 +56,8 @@ export function readInserts(text: unknown): Insert[] {
 export const writeInserts = (list: readonly Insert[]) =>
   list.length ? JSON.stringify(list.map((x) => Object.fromEntries((Object.keys(INSERT_DEFAULTS) as (keyof Insert)[]).filter((key) => key === 'model' || x[key] !== INSERT_DEFAULTS[key]).map((key) => [key, x[key]])))) : '';
 
+/** How far from the middle of the piece one of these, or a whole row, can stand, mm; below 0 where it is too long for the piece. */
+export const roomFor = (q: Insert, length: number) => length / 2 - (insertModel(q.model)!.long * q.size) / 200 - 1 - ((q.count - 1) * q.pitch) / 2;
 /** One thing on the road. */
 export interface PlacedInsert {
   /** Its number in the list, and which of the row it is. */

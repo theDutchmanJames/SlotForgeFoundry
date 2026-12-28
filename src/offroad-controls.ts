@@ -201,8 +201,8 @@ export function offroadControls(p: Values) {
       fold('Exact sizes', number('offroadPin', 'Pin thickness', 0.05) + number('offroadPinLength', 'Pin length') + number('offroadPinFit', 'Space round a pin', 0.05) + number('offroadPitch', 'From hole to hole') +
         hint('A pin that is too tight needs a little more space, a loose one a little less. A piece of 1.75 mm filament can be a pin too.')) +
       any(['offroadType'], shown, '<p class="hint" data-offroad-print></p><div class="offroad-files" data-offroad-files>' + button('offroad-other', 'For other tracks', 'export', 'secondary full') +
-        hint('The same loose parts without pins, to glue or tape on track you already have.') + button('offroad-test', 'Test strip', 'export', 'secondary full') +
-        hint('A strip with this surface in steps of height. Drive your car over it before you print a whole track.') + '</div>'), true) +
+        hint('The same loose parts without pins, to glue or tape on track you already have.') + '<div data-offroad-strip>' + button('offroad-test', 'Test strip', 'export', 'secondary full') +
+        hint('A strip with this surface in steps of height. Drive your car over it before you print a whole track.') + '</div></div>'), true) +
     '</div></div>'
   );
 }
@@ -282,8 +282,9 @@ export function syncOffroadControls(form: HTMLFormElement) {
     option.hidden = !OFFROAD_TYPES[o.offroadKind]?.some(([id]) => id === option.value);
     option.disabled = piece.kind !== 'straight' && HILL_TYPES.includes(option.value);
   }
-  // Two or four pictures stand two in a row, the others three.
+  // Two or four pictures stand two in a row, the others three. One alone is no choice.
   const kinds = OFFROAD_TYPES[o.offroadKind]?.length ?? 1;
+  for (const part of [e.offroadType.closest<HTMLElement>('label'), form.querySelector<HTMLElement>('[data-pick-for="offroadType"]')]) if (part) part.style.display = kinds === 1 ? 'none' : '';
   form.querySelector<HTMLElement>('[data-pick-for="offroadType"]')?.style.setProperty('--across', kinds === 2 || kinds === 4 ? '2' : '3');
   // Without a surface or pins, "only where used" is no holes at all.
   const holes = (e.offroadHoles as unknown as HTMLSelectElement).options, used = about && o.offroadHold === 'pins';
@@ -306,6 +307,7 @@ export function syncOffroadControls(form: HTMLFormElement) {
   tell('[data-offroad-note="narrow"]', shown.has('offroadStrip') && o.offroadStrip + 7 < reach - 3 ? 'Narrower than your car: its wheels run partly beside it.' : '');
   // Files of loose parts: a hill has none.
   form.querySelector<HTMLElement>('[data-offroad-files]')!.hidden = isHill(o);
+  form.querySelector<HTMLElement>('[data-offroad-strip]')!.hidden = isMix(o);
   // Lanes.
   const lanes = form.querySelector<HTMLElement>('[data-offroad-lanes]')!, count = piece.lanes ?? 2, chosen = new Set(offroadLanes(o, count));
   const html = Array.from({ length: count }, (_, i) => '<button type="button" data-offroad-lane="' + (i + 1) + '" aria-pressed="' + chosen.has(i) + '"><span>' + (count > 4 ? '' : 'Lane ') + (i + 1) + '</span></button>').join('');
@@ -459,7 +461,8 @@ function workOut() {
   try {
     if (doneFor !== key) {
       ride = measure(p);
-      found = judgeOffroad(p, siteOf(p), carNow());
+      // Single obstacles have no side pieces to point at.
+      found = judgeOffroad(p, siteOf(p), carNow()).map((f) => (isMix(p) && f.field === 'offroadBanks' ? { ...f, field: undefined } : f));
       doneFor = key;
     }
     drawSide();

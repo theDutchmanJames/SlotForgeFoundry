@@ -2,7 +2,7 @@
 // of the piece to click on, the list of what stands on it, and the window with
 // all models. The list itself is one text field of the piece form.
 import { esc, icon } from './ui.ts';
-import { INSERT_DEFAULTS, INSERT_LIMITS, INSERT_MODELS, INSERT_WHEELS, insertsGround, MAX_INSERTS, placeInserts, readInserts, writeInserts, type Insert } from './geometry/offroad-inserts.ts';
+import { INSERT_DEFAULTS, INSERT_LIMITS, INSERT_MODELS, INSERT_WHEELS, insertsGround, MAX_INSERTS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from './geometry/offroad-inserts.ts';
 import { insertModel, type InsertModel } from './geometry/offroad-models.ts';
 import { offroadColour, offroadTop, type OffroadSite } from './geometry/offroad-surface.ts';
 import { offroadSite, type OffroadRoad } from './geometry/offroad-site.ts';
@@ -90,7 +90,7 @@ const number = (key: keyof typeof INSERT_LIMITS, label: string, value: number, u
 const range = (key: string, label: string, value: number, low: number, high: number, ends: [string, string], step = 1) =>
   '<input type="range" class="field-slider" data-insert-key="' + key + '" aria-label="' + label + '" min="' + low + '" max="' + high + '" step="' + step + '" value="' + value + '"><div class="slider-ends"><span>' + ends[0] + '</span><span>' + ends[1] + '</span></div>';
 function settingsHtml(q: Insert, p: Piece) {
-  const site = offroadSite(p), half = Math.floor(site.length / 2), lanes = site.lanes(0).length;
+  const site = offroadSite(p), half = Math.max(1, Math.floor(roomFor(q, site.length))), lanes = site.lanes(0).length;
   return '<div class="insert-settings">' +
     number('at', 'Place from the middle', q.at, 'mm', 1, -half, half) + range('at', 'Place along the piece', q.at, -half, half, ['end A', 'end B']) +
     number('count', 'How many in a row', q.count, '') + (q.count > 1 ? number('pitch', 'From one to the next', q.pitch, 'mm') + '<label class="check"><input type="checkbox" data-insert-key="lead"' + (q.lead ? ' checked' : '') + '>First and last lower</label>' : '') +
@@ -111,7 +111,7 @@ export function showMix(form: HTMLFormElement, params: Values) {
   piece = params as Piece;
   const list = listOf(params.offroadInserts);
   chosen = Math.min(chosen, Math.max(0, list.length - 1));
-  const rows = list.map((q, i) => { const m = insertModel(q.model)!; return '<button type="button" class="insert-row" data-insert-pick="' + i + '" aria-pressed="' + (i === chosen) + '">' + art(q.model) + '<span><b>' + esc(m.name) + '</b><small>' + (q.count > 1 ? q.count + ' in a row' : 'One') + ' · ' + Math.round(q.at) + ' mm</small></span></button>' + (i === chosen ? settingsHtml(q, piece!) : ''); }).join('');
+  const rows = list.map((q, i) => { const m = insertModel(q.model)!; const fits = new Set(placeInserts(piece!, offroadSite(piece!), 4).filter((x) => x.entry === i).map((x) => x.nth)).size; return '<button type="button" class="insert-row" data-insert-pick="' + i + '" aria-pressed="' + (i === chosen) + '">' + art(q.model) + '<span><b>' + esc(m.name) + '</b><small>' + (fits < q.count ? (fits ? 'Only ' + fits + ' of ' + q.count + ' fit' : 'Too long for this piece') : (q.count > 1 ? q.count + ' in a row' : 'One') + ' · ' + Math.round(q.at) + ' mm') + '</small></span></button>' + (i === chosen ? settingsHtml(q, piece!) : ''); }).join('');
   const html = (list.length ? planHtml(piece, list) + '<p class="hint">' + NOTE + '</p>' : '<p class="hint">Nothing on this piece yet.</p>') + '<div class="insert-list">' + rows + '</div>' +
     '<button type="button" class="secondary full" data-insert-act="add"' + (list.length >= MAX_INSERTS ? ' disabled' : '') + '>' + icon('add') + '<span>Add an obstacle</span></button>';
   if (page.dataset.drawn === html) return;
@@ -155,6 +155,9 @@ export function listenMix(panel: HTMLElement, tell: (el: HTMLInputElement) => vo
     if (!field) return;
     const list = listOf(field.value);
     edit(list);
+    // Nothing gets pushed off the piece.
+    const now = list[chosen], room = now && piece ? Math.floor(roomFor(now, offroadSite(piece).length)) : -1;
+    if (now && room >= 0) now.at = Math.max(-room, Math.min(room, now.at));
     const text = writeInserts(list);
     if (text === field.value) return;
     field.value = text;
@@ -215,8 +218,9 @@ export function listenMix(panel: HTMLElement, tell: (el: HTMLInputElement) => vo
     });
   });
   panel.addEventListener('change', (e) => {
-    const el = e.target as HTMLInputElement, key = el.dataset.insertKey as keyof Insert | undefined;
-    if (!key) return;
+    // The form is asked first: the field itself is drawn anew when the list changes.
+    const el = e.target as HTMLInputElement, key = el.dataset.insertKey as keyof Insert | undefined, form = el.form;
+    if (!key || !form) return;
     change(el, (list) => {
       const q = list[chosen] as unknown as Values | undefined;
       if (!q) return;
@@ -227,7 +231,7 @@ export function listenMix(panel: HTMLElement, tell: (el: HTMLInputElement) => vo
         q[key] = key === 'count' || key === 'seed' ? Math.round(v) : v;
       }
     });
-    if (piece) showMix(el.form!, { ...piece, offroadInserts: (el.form!.elements.namedItem('offroadInserts') as HTMLInputElement).value });
+    if (piece) showMix(form, { ...piece, offroadInserts: (form.elements.namedItem('offroadInserts') as HTMLInputElement).value });
   });
   // A slider moves its number along.
   panel.addEventListener('input', (e) => {

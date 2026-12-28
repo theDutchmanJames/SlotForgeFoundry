@@ -1,7 +1,7 @@
 // Obstacles placed one by one: the list, where they stand, and their solids.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { insertsGround, INSERT_DEFAULTS, INSERT_MODELS, placeInserts, readInserts, writeInserts, type Insert } from '../src/geometry/offroad-inserts.ts';
+import { insertsGround, INSERT_DEFAULTS, INSERT_MODELS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from '../src/geometry/offroad-inserts.ts';
 import { insertModel } from '../src/geometry/offroad-models.ts';
 import { offroadSite } from '../src/geometry/offroad-site.ts';
 import { offroadTop } from '../src/geometry/offroad-surface.ts';
@@ -9,7 +9,8 @@ import { roadHoleDepth } from '../src/geometry/offroad-pins.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
 import { READY_CARS, highestFor, judgeOffroad } from '../src/offroad-links.ts';
 import { validateTrack } from '../src/track.ts';
-import { built, CORNER, pick, sockets, surface } from './offroad-checks.ts';
+import { buildOffroadPads, buildOffroadTestStrip } from '../src/geometry/offroad-loose.ts';
+import { wasm, built, CORNER, pick, sockets, surface } from './offroad-checks.ts';
 
 const one = (more: Partial<Insert> = {}): Insert => ({ ...INSERT_DEFAULTS, ...more });
 const mix = (list: Partial<Insert>[], more: object = {}) => surface('mix', 'mix', { offroadInserts: writeInserts(list.map(one)), ...more });
@@ -36,7 +37,10 @@ test('a row stands where it is put, lower at both ends, under the wheels of ever
   assert.equal(sides('turns').length, 8);
   assert.notDeepEqual(sides('turns'), sides('outer'));
   assert.equal(placeInserts(mix([{ model: 'log', lanes: '1', wheels: 'outer' }]), site, 4).length, 1);
-  // What does not fit on the piece is left out.
+  // The furthest place of a row still fits, and what does not fit on the piece is left out.
+  const row = one({ model: 'boulder', count: 3, pitch: 40 }), room = roomFor(row, 200);
+  assert.equal(new Set(placeInserts(mix([{ ...row, at: Math.floor(room) }]), site, 4).map((q) => q.nth)).size, 3);
+  assert.equal(new Set(placeInserts(mix([{ ...row, at: Math.ceil(room) + 1 }]), site, 4).map((q) => q.nth)).size, 2);
   assert.equal(placeInserts(mix([{ model: 'log', at: 500 }]), site, 4).length, 0);
 });
 test('every model keeps to its height and its outline, small and large, on a narrow and a wide strip', () => {
@@ -68,7 +72,7 @@ for (const [name, more] of [['a straight', {}], ['a corner', CORNER], ['a hollow
         assert.equal(q.solid.decompose().map((x) => work.own(x)).length, 1, q.id);
         assert.ok(Math.abs(q.solid.boundingBox().min[2] - p.height) < 1e-4);
         for (const other of [...things, ...roads]) if (other !== q) assert.ok(work.and(other.solid, q.solid).volume() < 1e-2, q.id + ' in ' + other.id);
-        if ('printPose' in q) withPrintableSolid(q, (solid) => assert.ok(Math.abs(solid.boundingBox().min[2]) < 1e-4), { sideDown: true });
+        if ('printPose' in q) withPrintableSolid(q as never, (solid) => assert.ok(Math.abs(solid.boundingBox().min[2]) < 1e-4), { sideDown: true });
         assert.equal(q.note === undefined, (q.pins ?? 0) > 1);
       }
       const wanted = things.reduce((sum, q) => sum + (q.pins ?? 0), 0);
@@ -87,6 +91,12 @@ test('one with the road: a single part, and two in the same place do not clash',
     const things = pick(parts, 'offroad-insert');
     for (const a of things) for (const b of things) if (a !== b) assert.ok(work.and(a.solid, b.solid).volume() < 1e-2);
   });
+});
+test('for other tracks: the obstacles alone, on the plate', () => {
+  const parts = buildOffroadPads(wasm, mix([{ model: 'log' }, { model: 'boulder', at: 50 }]) as never);
+  assert.equal(parts.length, 6);
+  for (const { solid } of parts) { assert.ok(Math.abs(solid.boundingBox().min[2]) < 1e-4); solid.delete(); }
+  assert.throws(() => buildOffroadTestStrip(wasm, mix([{ model: 'log' }]) as never), /one surface/);
 });
 test('the car check knows them, and gives one height for the whole piece', () => {
   const p = mix([{ model: 'log', count: 3 }], { offroadHeight: 12 }) as never, site = offroadSite(p);
