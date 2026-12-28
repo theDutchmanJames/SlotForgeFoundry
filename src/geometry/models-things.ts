@@ -16,14 +16,19 @@ type Raw = (x: number, y: number) => number;
 const LEAST = 0.45, FLOOR = 0.7;
 
 // ---- from a height to a model ----
-/** The heights made to measure: the highest place exactly as high as asked. */
-function measured(raw: Raw, { high }: ModelSpec, x0: number, x1: number, y0: number, y1: number, inside: (x: number, y: number) => boolean, floorOf: number): ModelShape['up'] {
+/**
+ * The heights made to measure: the highest place exactly as high as asked.
+ * `edge` is how far a place lies inside the outline; the sides lean in a
+ * little, for the wheels and for the print.
+ */
+function measured(raw: Raw, { high }: ModelSpec, x0: number, x1: number, y0: number, y1: number, edge: (x: number, y: number) => number, floorOf: number): ModelShape['up'] {
   let most = 0.1;
   for (let i = 0; i < 26; i++) for (let j = 0; j < 26; j++) most = max(most, raw(x0 + ((i + 0.5) / 26) * (x1 - x0), y0 + ((j + 0.5) / 26) * (y1 - y0)));
   const k = high / most, low = min(FLOOR, high * 0.4);
   return (x, y) => {
-    if (!inside(x, y)) return [-1, 0];
-    const h = raw(x, y) * k;
+    const e = edge(x, y);
+    if (e < 0) return [-1, 0];
+    const h = min(raw(x, y) * k, 0.9 + e * 3);
     return h > low ? [min(high, h), MADE] : h >= 0 ? [max(LEAST, h), MADE] : [low, floorOf];
   };
 }
@@ -42,22 +47,22 @@ function around(spec: ModelSpec, x1: number, wide: number, raw: Raw, floorOf: nu
   // The rays end on an oval that has the corners of a box inside it.
   const y1 = min(wide, -spec.room[0], spec.room[1]), n = 128, hx = x1 * 1.42, hy = y1 * 1.42, far = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = cos(a) * hx, s = sin(a) * hy; return reach((q) => abs(c * q) <= x1 && abs(s * q) <= y1 && raw(c * q, s * q) >= 0, 1, 0.12); });
   const outline = far.map((q, i): Vec2 => [cos((i * TAU) / n) * hx * q, sin((i * TAU) / n) * hy * q]);
-  const inside = (x: number, y: number) => {
+  const edge = (x: number, y: number) => {
     const t = (((atan2(y / hy, x / hx) / TAU) * n) % n + n) % n, i = floor(t) % n, a = outline[i], b = outline[(i + 1) % n];
-    return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= -1e-9;
+    return ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) + 1e-9) / hypot(b[0] - a[0], b[1] - a[1]);
   };
-  return { outline, up: measured(raw, spec, -x1, x1, -y1, y1, inside, floorOf) };
+  return { outline, up: measured(raw, spec, -x1, x1, -y1, y1, edge, floorOf) };
 }
 /** A thing from one side of the room to the other. */
 function through(spec: ModelSpec, hx: number, raw: Raw, floorOf: number = earth, step = 1.6): ModelShape {
   const [a, b] = spec.room, n = max(4, round((b - a) / step)), ys = Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
-  const edge = (way: number) => ys.map((y) => way * reach((q) => raw(way * q, clamp(y, a + 0.05, b - 0.05)) >= 0, hx, 0.8)), front = edge(-1), back = edge(1);
-  const inside = (x: number, y: number) => {
-    if (y < a || y > b) return false;
+  const side = (way: number) => ys.map((y) => way * reach((q) => raw(way * q, clamp(y, a + 0.05, b - 0.05)) >= 0, hx, 0.8)), front = side(-1), back = side(1);
+  const edge = (x: number, y: number) => {
+    if (y < a || y > b) return -1;
     const t = ((y - a) / (b - a)) * n, i = min(n - 1, floor(t)), f = t - i;
-    return x >= front[i] + (front[i + 1] - front[i]) * f && x <= back[i] + (back[i + 1] - back[i]) * f;
+    return min(x - front[i] - (front[i + 1] - front[i]) * f, back[i] + (back[i + 1] - back[i]) * f - x);
   };
-  return { outline: [...ys.map((y, i): Vec2 => [back[i], y]), ...ys.map((y, i): Vec2 => [front[i], y]).reverse()], up: measured(raw, spec, -hx, hx, a, b, inside, floorOf) };
+  return { outline: [...ys.map((y, i): Vec2 => [back[i], y]), ...ys.map((y, i): Vec2 => [front[i], y]).reverse()], up: measured(raw, spec, -hx, hx, a, b, edge, floorOf) };
 }
 
 /** Its size with the room it has, and all that the shapes of the surfaces go by. `wide` is how much it wants across. */
@@ -606,18 +611,20 @@ const blocks: InsertModel = {
 const mesh: InsertModel = {
   id: 'meshramp', name: 'Mesh ramp', group: 'Trial course', across: true, long: 44,
   shape: (spec) => {
-    const t = table(spec), { z, B, D, E, k } = t, [a, b] = spec.room, hx = 21 * z, top = 5.5 * z, wire = min(1.1, B * 0.4), lx = 5.6 * z, ly = 3.7 * z;
+    const t = table(spec), { z, B, D, E, k } = t, [a, b] = spec.room, hx = 21 * z, top = 5.5 * z, wire = min(1.1, B * 0.4), lx = 5.6 * z, ly = 3.7 * z, dent = [0, 1].map((i) => [(E(i, 2) - 0.5) * 30 * z, a + (b - a) * (0.2 + 0.6 * E(i, 3)), (4 + 4 * E(i, 4)) * z] as const);
     return through(spec, hx, (x, y) => {
       const u = abs(x), e = min(hx - u, y - a + 0.4, b - y + 0.4);
       if (hx - u < 0) return -1;
       const way = u < top ? B : 0.95 + (B - 0.95) * ((hx - u) / (hx - top)), brace = min(abs(u - top), abs(u - (hx + top) / 2)), rust = wave(x / 3.6, y / 3.6, k + 1) + 0.4 * wave(x / 1.2, y / 1.2, k + 2);
+      // Something heavy has stood on it.
+      const sunk = dent.reduce((q, [dx, dy, w]) => { const d = hypot(x - dx, y - dy) / w; return d < 1 ? max(q, 0.2 * B * (1 - d * d) ** 2) : q; }, 0);
       const metal = (light: number) => paint(rust > 0.28 ? tone(steel, 0.12 + 0.25 * rust) : tone(steel, light));
       if (min(e, y - a, b - y) < 1.5 || brace < 0.85) { metal(0.75); return max(0.5, way - rolled(min(e, 2), 0.3) - D * 0.15 * abs(rust)); }
       // Diamonds of stretched steel, every strand twisted to the same side.
-      const p = x / lx + y / ly, q = x / lx - y / ly, n1 = abs(p - round(p)), n2 = abs(q - round(q)), d = min(n1, n2) * 2.6 * z;
-      if (d < 0.62) { metal(0.55 + 0.5 * (0.62 - d)); return way - 0.18 * D - 0.35 * d * min(1, D) + 0.12 * D * (p - round(p) > 0 ? 1 : -1) * E(1); }
+      const p = x / lx + y / ly + E(2), q = x / lx - y / ly + E(3), n1 = abs(p - round(p)), n2 = abs(q - round(q)), d = min(n1, n2) * 2.6 * z;
+      if (d < 0.62) { metal(0.55 + 0.5 * (0.62 - d)); return max(0.6, way - sunk) - 0.18 * D - 0.35 * d * min(1, D) + 0.12 * D * (p - round(p) > 0 ? 1 : -1) * E(1); }
       paint(tone(steel, 0));
-      return max(FLOOR, way - wire);
+      return max(FLOOR, way - sunk - wire);
     });
   },
 };
