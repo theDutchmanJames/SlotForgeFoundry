@@ -53,15 +53,16 @@ function squares<T>(size: number, fill: (i: number, j: number) => T): (x: number
 // ---- plates: straight cracks of one width between them ----
 interface Plate { x: number; y: number; id: number; tx: number; ty: number }
 interface OnPlate { me: Plate; next: Plate; edge: number; dx: number; dy: number }
-/** Which plate a place lies on and how far it is from the nearest crack; in plates of about 1 wide. */
-export function plates(k: number, loose = 0.8) {
+/** Which plate a place lies on and how far it is from the nearest crack; in plates of about 1 wide. `six`: in a honeycomb, six-sided where they are not loose. */
+export function plates(k: number, loose = 0.8, six = false) {
+  const row = six ? 0.866 : 1;
   const one = (i: number, j: number): Plate => ({
-    x: i + 0.5 + loose * (dice(i, j, k) - 0.5), y: j + 0.5 + loose * (dice(i, j, k + 1) - 0.5), id: dice(i, j, k + 2), tx: dice(i, j, k + 3) - 0.5, ty: dice(i, j, k + 4) - 0.5,
+    x: i + 0.5 + (six && j & 1 ? 0.5 : 0) + loose * (dice(i, j, k) - 0.5), y: (j + 0.5 + loose * (dice(i, j, k + 1) - 0.5)) * row, id: dice(i, j, k + 2), tx: dice(i, j, k + 3) - 0.5, ty: dice(i, j, k + 4) - 0.5,
   });
   const near = squares(1, (i, j) => { const list: Plate[] = []; for (let q = -2; q < 3; q++) for (let p = -2; p < 3; p++) if (abs(p) + abs(q) < 4) list.push(one(i + p, j + q)); return list; });
   const out: OnPlate = { me: null!, next: null!, edge: 0, dx: 0, dy: 0 };
   return (x: number, y: number) => {
-    const list = near(x, y);
+    const list = near(x, y / row);
     let best = 99, me = list[0], next = me;
     for (let i = 0; i < list.length; i++) { const c = list[i], d = (c.x - x) ** 2 + (c.y - y) ** 2; if (d < best) { best = d; me = c; } }
     let edge = 9;
