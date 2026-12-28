@@ -28,6 +28,7 @@ import {
   driveOffroad,
   groundLines,
   highestFor,
+  highestSteps,
   judgeOffroad,
   siteOf,
   type CarPose,
@@ -352,10 +353,17 @@ function measure(p: OffroadTrack): Ride {
 }
 const mm = (v: number) => fmt(Math.round(v * 10) / 10) + ' mm';
 /** Settings a finding can point at, as a button says them. */
-const GO: Record<string, string> = { offroadHeight: 'Set the height', offroadHill: 'Set the height', offroadBetween: 'Set the height between the wheels', offroadWave: 'Set the length of the hills', laneSpacing: 'Set the distance between lanes', offroadWheels: 'Choose the wheels', offroadDiff: 'Set how much left and right differ', offroadStart: 'Choose the start', offroadEnd: 'Choose the end' };
-export const findingRows = (list: readonly Finding[]) =>
+const GO: Record<string, string> = { offroadBanks: 'Choose side pieces', offroadHeight: 'Set the height', offroadHill: 'Set the height', offroadBetween: 'Set the height between the wheels', offroadWave: 'Set the length of the hills', laneSpacing: 'Set the distance between lanes', width: 'Set the width of the road', offroadRough: 'Set the roughness', offroadSize: 'Set the size', offroadSlotSlope: 'Set the slope to the slot', offroadWheels: 'Choose the wheels', offroadDiff: 'Set how much left and right differ', offroadStart: 'Choose the start', offroadEnd: 'Choose the end' };
+const rows = (list: readonly Finding[]) =>
   list.map(({ tone, text, field: go }) => '<div class="offroad-finding" data-tone="' + tone + '">' + icon(tone === 'good' ? 'check' : 'warning') + '<p>' + esc(text) +
     (go ? ' <button type="button" class="link" data-offroad-go="' + esc(go) + '">' + esc(GO[go] ?? (go.startsWith('car.') ? 'Measure your car' : 'Go to the setting')) + '</button>' : '') + '</p></div>').join('');
+/** What is wrong first; several things that are fine go in a fold. */
+export function findingRows(list: readonly Finding[]): string {
+  const fine = list.filter((f) => f.tone === 'good'), wrong = [...list.filter((f) => f.tone === 'bad'), ...list.filter((f) => f.tone === 'warn')];
+  if (fine.length < 2) return wrong.some((f) => f.tone === 'bad') ? rows([...wrong, ...fine]) : rows([...fine, ...wrong]);
+  const verdict: Finding[] = wrong.some((f) => f.field === 'offroadHeight' || f.field === 'offroadHill' || f.tone === 'bad') ? [] : [{ tone: 'good', text: 'This car should get over it.' }];
+  return rows([...verdict, ...wrong]) + more(fine.length + ' checks are fine', rows(fine));
+}
 /** The car on the ground from the side, in true proportion, with its front axle at `at` (0 to 1) of the piece. */
 export function sideView(r: Ride, at: number): string {
   const { car, lines, length: L } = r, W = 288, wheel = car.wheel / 2, tall = r.high + car.wheel + 16, k = Math.min(W / Math.max(190, car.axles + 80), 132 / tall);
@@ -384,7 +392,11 @@ function drawFound() {
   if (!form || !p) return;
   const known = doneFor === keyOf(p), box = form.querySelector<HTMLElement>('[data-offroad-found]')!, html = findingRows(found);
   box.classList.toggle('stale', !known);
-  if (known && box.innerHTML !== html) box.innerHTML = html;
+  if (known && box.dataset.drawn !== html) {
+    const open = box.querySelector('details')?.open;
+    box.innerHTML = box.dataset.drawn = html;
+    if (open) box.querySelector('details')?.setAttribute('open', '');
+  }
   const line = form.querySelector<HTMLElement>('[data-offroad-top]')!, now = Number(p[heightKey(p)]), knownTop = topFor === topKeyOf(p);
   if (knownTop) {
     put(line, !top ? 'Even the lowest is more than this car should manage.' : now > top + 0.05 ? 'More than your car should manage: up to ' + mm(top) + ' here.' : 'Your car should manage up to ' + mm(top) + ' here.');
@@ -395,6 +407,7 @@ function workOut() {
   const p = shownPiece;
   if (!p) return;
   const key = keyOf(p);
+  clearTimeout(later);
   try {
     if (doneFor !== key) {
       ride = measure(p);
@@ -405,10 +418,18 @@ function workOut() {
     drawFound();
     // The highest takes longer: after the page has shown the rest.
     const topKey = topKeyOf(p);
-    if (topFor !== topKey) later = setTimeout(() => {
-      try { top = highestFor(p, siteOf(p), carNow()); topFor = topKey; } catch { /* A half-typed setting: worked out with the next one. */ }
+    if (topFor === topKey) return;
+    const steps = highestSteps(p, siteOf(p), carNow());
+    const step = () => {
+      try {
+        const { done, value } = steps.next();
+        if (!done) { later = setTimeout(step, 8); return; }
+        top = value;
+        topFor = topKey;
+      } catch { /* A half-typed setting: worked out with the next one. */ }
       drawFound();
-    }, 60);
+    };
+    later = setTimeout(step, 250);
   } catch { /* A half-typed setting: worked out with the next one. */ }
 }
 /** Brings the section up to date with the piece as it is being changed, from any page of the form. */

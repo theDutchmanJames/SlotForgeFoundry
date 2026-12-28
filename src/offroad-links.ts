@@ -1,11 +1,11 @@
 // The one place where the Off-road section reaches for what a car makes of the ground and for the STL files of
 // loose parts. Until offroad-car.ts and offroad-parts.ts are here it does with simple stand-ins of its own:
 // change this file when they land, and nothing else.
-import { isHill, offroadLanes, offroadSettings } from './geometry/offroad.ts';
+import { OFFROAD_LIMITS, isHill, offroadLanes, offroadSettings } from './geometry/offroad.ts';
 import { offroadGround, offroadSpan, offroadStrips, type OffroadSite } from './geometry/offroad-surface.ts';
 import { offroadSite, type OffroadRoad } from './geometry/offroad-site.ts';
 import { hillAt } from './geometry/offroad-hill.ts';
-import type { Wasm } from './types.ts';
+import type { Manifold, Wasm } from './types.ts';
 
 /** A piece as the checks read it: its road and its off-road settings. */
 export type OffroadTrack = OffroadRoad & { readonly [key: string]: unknown };
@@ -101,20 +101,31 @@ export function judgeOffroad(p: OffroadTrack, site: OffroadSite, car: OffroadCar
   if (lanes.some((v, i) => i > 0 && abs(v - lanes[i - 1]) < car.wide)) found.push({ tone: 'warn', text: 'Two of these cars touch when they are side by side.', field: 'laneSpacing' });
   return found.some((f) => f.field === height) ? found : [{ tone: 'good', text: 'This car should get over it.' }, ...found];
 }
-/** The highest this car should manage, in steps of 0.1 mm; 0 when even the lowest is too much. */
+/** The highest this car should manage, in steps of 0.1 mm; 0 when even the lowest is too much. One check at a time, so that the page can go on in between. */
+export function* highestSteps(p: OffroadTrack, site: OffroadSite, car: OffroadCar): Generator<void, number> {
+  const key = isHill(p) ? 'offroadHill' : 'offroadHeight', [least, most] = OFFROAD_LIMITS[key];
+  const fits = (tenths: number) => !judgeOffroad({ ...p, ...offroadSettings(p), [key]: tenths / 10 }, site, car).some((f) => f.field === key);
+  let low = least * 10, high = most * 10;
+  if (!fits(low)) return 0;
+  yield;
+  if (fits(high)) return most;
+  while (high - low > 1) {
+    yield;
+    const middle = Math.floor((low + high) / 2);
+    if (fits(middle)) low = middle; else high = middle;
+  }
+  return low / 10;
+}
+/** The same in one go. */
 export function highestFor(p: OffroadTrack, site: OffroadSite, car: OffroadCar): number {
-  const key = isHill(p) ? 'offroadHill' : 'offroadHeight';
-  let a = 1, b = isHill(p) ? 60 : 20;
-  const fits = (h: number) => !judgeOffroad({ ...p, ...offroadSettings(p), [key]: h }, site, car).some((f) => f.field === key);
-  if (!fits(a)) return 0;
-  for (let i = 0; i < 7; i++) { const h = (a + b) / 2; if (fits(h)) a = h; else b = h; }
-  return Math.floor(a * 10) / 10;
+  const steps = highestSteps(p, site, car);
+  for (;;) { const { done, value } = steps.next(); if (done) return value; }
 }
 export const siteOf = (p: OffroadTrack): OffroadSite => offroadSite(p);
 
 /** The loose parts of this piece without pins, for track you already have; or a strip in steps of height, to try your car on. */
 export type OffroadFile = 'other' | 'test';
 /** Runs in the geometry engine. */
-export function offroadSTL(_wasm: Wasm, _params: OffroadTrack, _file: OffroadFile): Uint8Array {
+export function offroadSTL(_wasm: Wasm, _params: OffroadTrack, _file: OffroadFile, _encode: (solid: Manifold) => Uint8Array): Uint8Array {
   throw Error('The STL files for loose off-road parts are not part of this version yet.');
 }

@@ -1250,7 +1250,7 @@ export function createEngine(wasm: Wasm) {
     kit,
     keeperToolSTL: () => keeperToolSTL(wasm),
     // Loose off-road parts for other tracks, and the strip to try a car on.
-    offroadSTL: ({ params, file }: Posted) => offroadSTL(wasm, params, file),
+    offroadSTL: ({ params, file }: Posted) => offroadSTL(wasm, params, file, encodeSTL),
     fitSamples: (params: Posted) => packFitSamples(wasm, params),
     crossingSample: (params: Posted) => {
       const solid = crossingCoupon(wasm, params);

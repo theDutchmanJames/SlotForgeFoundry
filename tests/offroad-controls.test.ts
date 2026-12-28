@@ -118,6 +118,14 @@ test('the car drives from one end to the other, and a finding leads to its setti
   assert.match(findingRows([{ tone: 'bad', text: '<b>', field: 'offroadHeight' }]), /&lt;b&gt;.*data-offroad-go="offroadHeight"/);
 });
 
+test('warnings come first, and a list of things that are fine is folded away', () => {
+  const html = findingRows([{ tone: 'good', text: 'A' }, { tone: 'warn', text: 'B', field: 'laneSpacing' }, { tone: 'bad', text: 'C', field: 'offroadBetween' }, { tone: 'good', text: 'D' }]);
+  const at = ['C', 'B', '2 checks are fine', 'A', 'D'].map((x) => html.indexOf(x === '2 checks are fine' ? x : '<p>' + x));
+  assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])));
+  assert.ok(!html.includes('should get over it'));
+  assert.ok(findingRows([{ tone: 'good', text: 'A' }, { tone: 'good', text: 'D' }]).includes('should get over it'));
+});
+
 test('every type has a picture of its own', () => {
   const [w, h] = PICTURE_SIZE, seen = new Set<string>();
   for (const [, t] of kinds) {
