@@ -57,6 +57,10 @@ function lone(spec: ModelSpec, long: number, reach: number, inside: (x: number, 
   const [x0, x1] = box(0), [y0, y1] = box(1), [a, b] = spec.room, i = min(1, (long * spec.size) / 2 / max(-x0, x1)), j = min(1, a / y0, b / y1);
   return finished(spec, outline.map(([x, y]) => [x * i, y * j]), (x, y) => inside(x / i, y / j) * min(i, j), (x, y) => draw(x / i, y / j), [x0 * i, x1 * i], [y0 * j, y1 * j]);
 }
+/** Loose stones do not grow into towers: over 6 mm high it is their bed that rises. */
+const mounded = ({ high }: ModelSpec, draw: Draw): Draw => { const by = max(0, 1 - 6 / high); return (x, y) => { const [up, ...rest] = draw(x, y); return [by + (1 - by) * up, ...rest] as unknown as Place; }; };
+/** Which way it faces along the road: the same on every strip of the road, so by the shape number the user set (see placeInserts). */
+const wayOf = ({ seed }: ModelSpec) => (dice(floor(seed / 31), 5, 11) < 0.5 ? -1 : 1);
 /** How much smaller a thing is made so that it stays in its room. */
 const fits = ({ room: [a, b] }: ModelSpec, half: number) => min(1, min(b, -a) / half);
 
@@ -126,14 +130,14 @@ const rockstep: InsertModel = {
   },
 };
 const columns: InsertModel = {
-  id: 'columns', name: 'Basalt columns', group: 'Rock', across: true, long: 40,
+  id: 'columns', name: 'Basalt columns', group: 'Rock', across: true, long: 48,
   shape: (spec) => {
-    const k = spec.seed * 29 + 7, z = spec.size, wide = 7.2 * z ** 0.7, cells = plates(k, 0.3, true), n = smooth(k + 5), m = smooth(k + 6), half = 19 * z, turn = 0.35 * (dice(1, 1, k) - 0.5), c = cos(turn), s = sin(turn);
+    const k = spec.seed * 29 + 7, z = spec.size, wide = 7.2 * z ** 0.7, cells = plates(k, 0.3, true), n = smooth(k + 5), m = smooth(k + 6), half = 17 * z, turn = 0.35 * (dice(1, 1, k) - 0.5), c = cos(turn), s = sin(turn);
     // Six-sided columns broken off at heights of their own, low outside and high in the middle.
     const on = (x: number, y: number) => { const p = (x * c - y * s) / wide, q = (x * s + y * c) / wide; return cells(p, q); };
     const levelOf = (px: number, py: number, id: number) => { const X = (px * c + py * s) * wide, off = abs(X + 3 * (dice(floor(py), 4, k) - 0.5) * z) / half; return off > 1.02 ? 0 : clamp(round((1.12 - 0.85 * off ** 1.5 + 0.34 * (id - 0.5)) * 6) / 6, 0.3, 1); };
     const end = (y: number, sign: number) => { for (let x = half + wide; x > wide / 2; x -= 0.35) { const q = on(x * sign, y).me; if (levelOf(q.x, q.y, q.id) > 0) return x * sign; } return (sign * wide) / 2; };
-    return band(spec, 40, (y) => end(y, -1), (y) => end(y, 1), (x, y) => {
+    return band(spec, 48, (y) => end(y, -1), (y) => end(y, 1), (x, y) => {
       const q = on(x, y), me = q.me, e = q.edge * wide, r = hypot(q.dx, q.dy) * 2, up = levelOf(me.x, me.y, me.id) || 0.3, next = levelOf(q.next.x, q.next.y, q.next.id), grain = 0.5 + 0.5 * m(x / 1.3, y / 1.3);
       // Worn edges, a shallow dish in each top, and a joint between them.
       const joint = ramp(0.5, 0.15, e), worn = 0.35 * ramp(1.2, 0.3, e), dish = 0.35 * max(0, 1 - r * r), broke = me.tx > 0.3 && q.dx * 2 + n(x / 3, y / 3) * 0.5 > 0.35 ? 0.5 : 0;
@@ -208,7 +212,7 @@ const slab: InsertModel = {
 const ledge: InsertModel = {
   id: 'ledge', name: 'Layered ledge', group: 'Rock', across: true, long: 42,
   shape: (spec) => {
-    const k = spec.seed * 37 + 13, z = spec.size, n = smooth(k), m = smooth(k + 1), count = clamp(round(spec.high / 0.85), 3, 7), step = (15 * z) / count, grain = smooth(k + 9), way = dice(3, 1, k) < 0.5 ? -1 : 1;
+    const k = spec.seed * 37 + 13, z = spec.size, n = smooth(k), m = smooth(k + 1), count = clamp(round(spec.high / 0.85), 3, 7), step = (15 * z) / count, grain = smooth(k + 9), way = wayOf(spec);
     // Each layer broke back a little further than the one under it, in blocks along its joints.
     const joints = Array.from({ length: count }, (_, i) => ({ wide: (9 + 7 * dice(i, 1, k)) * z, off: 20 * dice(i, 2, k), soft: dice(i, 3, k) < 0.35, tone: dice(i, 4, k) }));
     const seam = (i: number, x: number, y: number) => { const q = joints[i]; return (y + q.off + 1.6 * n(x / 7, i * 5 + 0.5) + 0.5 * m(x / 2.2, i * 5 + 0.5) + (q.tone - 0.5) * 0.7 * x) / q.wide; };
@@ -234,10 +238,10 @@ const rockgarden: InsertModel = {
     const sizes = [7.6, 5.8, 5.2, 4.4, 3.8, 3.4, 3, 2.6, 2.6, 2.3, 2.1].map((r, i) => r * z * (0.9 + 0.25 * R(i))).concat(Array(46).fill(1.15));
     const list = thrown(k, sizes, [-rx, rx], [-ry, ry], (x, y, r) => inside(x, y) > r * 0.75, 0.88).map(({ x, y, r }, i) => { const e = 1 - hypot(x / rx, y / ry); return r < 1.3 ? stoneOf(x, y, r, 0.12, 0.34, k + i * 9, true) : stoneOf(x, y, r, 0.12, clamp(0.36 + (0.6 * r) / (7.6 * z) + 0.1 * e, 0.4, 1), k + i * 9, R(i + 30) < 0.85); });
     const find = heap(list);
-    return lone(spec, 42, rx * 1.2, inside, (x, y) => {
+    return lone(spec, 42, rx * 1.2, inside, mounded(spec, (x, y) => {
       const q = find(x + 0.3 * n(x / 2, y / 2), y), own = face(x, y, 3.2);
       return q.up < 0 ? [0.2, 0.3 * own, shade(S.soil, 0.2 + 0.6 * own)] : [q.up, q.r < 1.3 ? 0.1 : 0.05 + 0.6 * own, shade(S.stone, 0.05 + 0.5 * q.id + 0.4 * own)];
-    });
+    }));
   },
 };
 const bedrock: InsertModel = {
@@ -337,7 +341,7 @@ const riverstones: InsertModel = {
     const k = spec.seed * 67 + 41, [rx, ry] = spread(spec, 18, 15), z = min(rx / 18, ry / 12, spec.size), inside = patchOf(rx, ry, k, 0.16), n = smooth(k + 3), R = (i: number) => dice(i, 5, k);
     const sizes = [5.9, 5, 4.6, 4.3, 4, 3.8, 3.4, 3.2, 3, 2.7, 2.5, 2.3, 2.1, 2].map((r, i) => r * z * (0.9 + 0.2 * R(i))).concat(Array(60).fill(1.1));
     const find = heap(thrown(k, sizes, [-rx, rx], [-ry, ry], (x, y, r) => inside(x, y) > r * 1.02, 0.9).map(({ x, y, r }, i) => (r < 1.2 ? stoneOf(x, y, r, 0.14, 0.32, k + i * 9, false) : stoneOf(x, y, r, 0.1, clamp(0.4 + (0.62 * r) / (5.9 * z), 0.45, 1), k + i * 9, false, 1.35))));
-    return lone(spec, 36, rx * 1.2, inside, (x, y) => { const q = find(x, y), g = 0.5 + 0.5 * n(x / 1.2, y / 1.2); return q.up < 0 ? [0.2, 0.3 * g, shade(S.wet, 0.3 + 0.6 * g)] : [q.up, 0.14 * g, washed(q.id, x, y, g)]; });
+    return lone(spec, 36, rx * 1.2, inside, mounded(spec, (x, y) => { const q = find(x, y), g = 0.5 + 0.5 * n(x / 1.2, y / 1.2); return q.up < 0 ? [0.2, 0.3 * g, shade(S.wet, 0.3 + 0.6 * g)] : [q.up, 0.14 * g, washed(q.id, x, y, g)]; }));
   },
 };
 const stepping: InsertModel = {
@@ -348,8 +352,8 @@ const stepping: InsertModel = {
     const count = max(2, round((b - a) / (13.5 * z))), each = (b - a) / count, flats = Array.from({ length: count }, (_, i) => ({ x: (R(i) - 0.5) * 7 * z, y: a + (i + 0.5) * each, r: min(each * 0.47, 8 * z) * (0.9 + 0.12 * R(i + 9)), up: 0.88 + 0.12 * R(i + 20), id: R(i + 30), lean: R(i + 40) * TAU, worn: patchOf(1, 1, k + i * 5, 0.09) }));
     const edge = (s: number) => (y: number) => s * (half - 1 + 1.1 * n(y / 6, s * 5.5) + 0.4 * m(y / 2, s * 5.5)), shore = (x: number, y: number) => half - 4.6 * z + 1.6 * n(x > 0 ? 30.5 : 40.5, y / 7) - abs(x);
     const find = heap(thrown(k + 2, Array(70).fill(0).map((_, i) => (i < 14 ? 2.1 : 1.2)), [-half, half], [a, b], (x, y, r) => { const d = shore(x, y); return d < 1.2 && d > -4.2 * z && flats.every((q) => hypot(q.x - x, q.y - y) > q.r + r * 0.4); }, 0.85).map(({ x, y, r }, i) => stoneOf(x, y, r, 0.16, r > 2 ? 0.5 : 0.36, k + i * 9, false, 1.4)));
-    const bed = min(0.45, 1.05 / spec.high);
-    return band(spec, 32, edge(-1), edge(1), (x, y) => {
+    const bed = min(0.45, 1.05 / min(6, spec.high));
+    return band(spec, 32, edge(-1), edge(1), mounded(spec, (x, y) => {
       const g = 0.5 + 0.5 * m(x / 1.3, y / 1.3);
       for (const q of flats) {
         const dx = (x - q.x) / q.r, dy = (y - q.y) / q.r, e = q.worn(dx, dy) * q.r;
@@ -362,13 +366,13 @@ const stepping: InsertModel = {
       if (shore(x, y) < 0) return [bed * 1.05, 0.3 * g, shade(S.wet, 0.2 + 0.5 * g)];
       const t = flow(y * 0.8, x * 0.8);
       return [bed, 0.42 * (0.5 - 0.5 * cos(TAU * t)), shade(S.pond, 0.25 + 0.45 * (0.5 + 0.5 * cos(TAU * t)))];
-    });
+    }));
   },
 };
 const gravelbar: InsertModel = {
   id: 'gravelbar', name: 'Gravel bar', group: 'River', across: true, long: 48,
   shape: (spec) => {
-    const k = spec.seed * 73 + 47, z = spec.size, [a, b] = spec.room, n = smooth(k), m = smooth(k + 1), half = 23.5 * z, way = dice(1, 1, k) < 0.5 ? -1 : 1, crest = -0.25;
+    const k = spec.seed * 73 + 47, z = spec.size, [a, b] = spec.room, n = smooth(k), m = smooth(k + 1), half = 23.5 * z, way = wayOf(spec), crest = -0.25;
     const env = (x: number, y: number) => { const q = (x * way) / half + 0.14 * n(y / 14, 2.5), t = q < crest ? (q + 1) / (1 + crest) : (1 - q) / (1 - crest); return 0.16 + 0.6 * ramp(-0.05, 1.05, t); };
     // The coarse stones lie at the head of the bar and all lean the way the water went; behind it is finer.
     const list: Stone[] = [], area = ((b - a) * half * 2) / 1900;
@@ -406,7 +410,7 @@ const iceplates: InsertModel = {
 const snowbank: InsertModel = {
   id: 'snowbank', name: 'Snow bank', group: 'Winter', across: true, long: 42,
   shape: (spec) => {
-    const k = spec.seed * 83 + 59, z = spec.size, n = smooth(k), m = smooth(k + 1), half = 20.5 * z, way = dice(1, 1, k) < 0.5 ? -1 : 1, blocks = plates(k + 5, 0.9), wind = ripples(k + 7, 5.5, 0.7, 0.4), size = 6.4 * z ** 0.6;
+    const k = spec.seed * 83 + 59, z = spec.size, n = smooth(k), m = smooth(k + 1), half = 20.5 * z, way = wayOf(spec), blocks = plates(k + 5, 0.9), wind = ripples(k + 7, 5.5, 0.7, 0.4), size = 6.4 * z ** 0.6;
     // Ploughed up: lumps and blocks on the side of the plough, and a long smooth drift behind.
     const line = (s: number) => (y: number) => s * (half - 1.8 + (s === way ? 1.6 : 0.8) * n(y / 7, s * 5.5) + (s === way ? 0.8 : 0.2) * m(y / 2.4, s * 5.5));
     return band(spec, 42, line(-1), line(1), (X, y) => {
@@ -447,7 +451,7 @@ const frozenruts: InsertModel = {
 const icefall: InsertModel = {
   id: 'icefall', name: 'Ledge with icicles', group: 'Winter', across: true, long: 34,
   shape: (spec) => {
-    const k = spec.seed * 97 + 67, z = spec.size, [a, b] = spec.room, n = smooth(k), m = smooth(k + 1), face = rockFace(k + 20), half = 16.5 * z, way = dice(1, 1, k) < 0.5 ? -1 : 1, fall = max(6 * z, spec.high * 1.1);
+    const k = spec.seed * 97 + 67, z = spec.size, [a, b] = spec.room, n = smooth(k), m = smooth(k + 1), face = rockFace(k + 20), half = 16.5 * z, way = wayOf(spec), fall = max(6 * z, spec.high * 1.1);
     // Seen from above the icicles are ribs that run down the face from under the snow.
     const spikes: { y: number; r: number; long: number }[] = [];
     for (let y = a, i = 0; y < b; i++) { const r = 0.8 + 0.9 * dice(i, 1, k) ** 1.5; if (dice(i, 4, k) > 0.12) spikes.push({ y: y + r, r, long: 0.45 + 0.55 * dice(i, 2, k) }); y += r * 1.75 + 0.7 * dice(i, 3, k); }
@@ -552,7 +556,7 @@ const tractor: InsertModel = {
 const dunecrest: InsertModel = {
   id: 'dunecrest', name: 'Dune crest', group: 'Mud and earth', across: true, long: 52,
   shape: (spec) => {
-    const k = spec.seed * 127 + 97, z = spec.size, n = smooth(k), m = smooth(k + 1), half = 25.5 * z, way = dice(1, 1, k) < 0.5 ? -1 : 1, wave = ripples(k + 5, 4.1, 0.6, 0.35);
+    const k = spec.seed * 127 + 97, z = spec.size, n = smooth(k), m = smooth(k + 1), half = 25.5 * z, way = wayOf(spec), wave = ripples(k + 5, 4.1, 0.6, 0.35);
     const line = (s: number) => (y: number) => s * (half - 1.2 + 1.1 * n(y / 9, s * 3.5));
     return band(spec, 52, line(-1), line(1), (X, y) => {
       const x = X * way, crest = (7.5 + 5.5 * n(y / 17, 1.5) + 1.2 * n(y / 6, 4.5)) * z, top = 0.93 + 0.07 * n(y / 15, 8.5), sand = 0.5 + 0.3 * n(X / 1.6, y / 1.6) + 0.25 * m(X / 0.9, y / 0.9);
