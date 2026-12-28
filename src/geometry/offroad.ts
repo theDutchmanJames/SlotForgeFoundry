@@ -24,6 +24,7 @@ export const OFFROAD_KINDS = Object.freeze([
   ['mud', 'Mud'],
   ['cross', 'Crossings'],
   ['obst', 'Obstacles'],
+  ['mix', 'Place your own'],
 ] as const);
 export type OffroadKind = (typeof OFFROAD_KINDS)[number][0];
 
@@ -38,6 +39,7 @@ export const OFFROAD_TYPES: Readonly<Record<string, readonly (readonly [string, 
   mud: [['mruts', 'Deep ruts'], ['tread', 'Tyre tracks'], ['dry', 'Dried mud']],
   cross: [['twin', 'Twin logs'], ['bridge', 'Log deck'], ['planks', 'Plank bridge'], ['arch', 'Stone bridge'], ['crest', 'Rally crest'],
     ['ford', 'Stream'], ['pool', 'Water pool'], ['rails', 'Railway'], ['grid', 'Cattle grid']],
+  mix: [['mix', 'Obstacles you place']],
   obst: [['logs', 'Logs'], ['humps', 'Left-right humps'], ['steps', 'Stone steps'], ['tyres', 'Sunken tyres'], ['boards', 'Sand boards'],
     ['sacks', 'Sandbags'], ['bricks', 'Rubble'], ['bones', 'Old bones'], ['tray', 'Tray to fill']],
 });
@@ -62,6 +64,8 @@ export interface OffroadSettings {
   offroadArches: number;
   /** The open length under the logs of a log crossing. */
   offroadGap: number;
+  /** The obstacles placed one by one, as text: see offroad-inserts.ts. */
+  offroadInserts: string;
   offroadWave: number;
   offroadSize: number;
   offroadCount: number;
@@ -118,6 +122,7 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadOpen: 'open',
   offroadArches: 1,
   offroadGap: 48,
+  offroadInserts: '',
   offroadWave: 110,
   offroadSize: 14,
   offroadCount: 9,
@@ -224,6 +229,7 @@ export const OFFROAD_START: Readonly<Record<string, Partial<OffroadSettings>>> =
   mud: { offroadHeight: 4, offroadWave: 100, offroadSize: 14, offroadRough: 55 },
   cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 8, offroadRough: 45, offroadDiff: 10 },
   obst: { offroadHeight: 4, offroadWave: 90, offroadSize: 8, offroadRough: 45, offroadDiff: 10, offroadFall: 10 },
+  mix: { offroadHeight: 4, offroadRough: 70, offroadInserts: '[{"model":"log","count":3}]' },
   twin: { offroadHeight: 7.5, offroadCount: 1, offroadStart: 'out', offroadEnd: 'out', offroadOut: 45, offroadFall: 0, offroadRough: 60 },
   bridge: { offroadHeight: 6, offroadStart: 'out', offroadEnd: 'out', offroadOut: 20, offroadFall: 0, offroadRough: 60 },
   planks: { offroadHeight: 6, offroadStart: 'out', offroadEnd: 'out', offroadOut: 20, offroadFall: 0, offroadRough: 60 },
@@ -248,6 +254,8 @@ export const isHill = (p: OffroadInput | null | undefined) => {
 };
 /** Loose pads lie on a flat road. */
 export const hasPads = (p: OffroadInput | null | undefined) => hasOffroad(p) && !isHill(p);
+/** Obstacles placed one by one on the bare road. */
+export const isMix = (p: OffroadInput | null | undefined) => (p as Partial<OffroadSettings>)?.offroadKind === 'mix';
 /** The surface is one with the road: the piece prints as a whole. */
 export const isFused = (p: OffroadInput | null | undefined) => hasPads(p) && (p as Partial<OffroadSettings>).offroadHold === 'fused';
 export const hasHoles = (p: OffroadInput | null | undefined) => {
@@ -266,7 +274,7 @@ export const OFFROAD_LEAST_BANK = 6;
 export const offroadBankOn = (p: OffroadInput, side: 'outer' | 'inner') => {
   const s = offroadSettings(p), { borderSide, tracksideSide } = p as { borderSide?: string; tracksideSide?: string };
   if ([borderSide, tracksideSide].some((at) => at === 'both' || at === side) || offroadBankRoom(p, side) < OFFROAD_LEAST_BANK) return false;
-  return hasOffroad(p) && s.offroadRun === 'piece' && s.offroadWidth === 'road' && (s.offroadBanks === 'both' || s.offroadBanks === side);
+  return hasOffroad(p) && !isMix(p) && s.offroadRun === 'piece' && s.offroadWidth === 'road' && (s.offroadBanks === 'both' || s.offroadBanks === side);
 };
 /** Which lanes carry it, counted from 0. A piece without any of the chosen lanes has it in all of its own: lanes can be taken away later. */
 export function offroadLanes(p: OffroadInput, count: number): number[] {

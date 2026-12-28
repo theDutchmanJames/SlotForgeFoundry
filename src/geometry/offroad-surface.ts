@@ -2,7 +2,8 @@
 // from its middle, v across it (outside / left is positive), both in mm.
 // Everything is drawn from noise with the shape number of the piece, so the
 // same settings always give the same ground.
-import { DECK_TYPES, isFused, isHill, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { insertsGround } from './offroad-inserts.ts';
+import { DECK_TYPES, isFused, isHill, isMix, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { gullyOf, inSeat, logHeight, logLines, LOG_PROUD } from './offroad-logs.ts';
 import { isThing, THING_COLOURS, thingsGround } from './offroad-things.ts';
 
@@ -280,6 +281,7 @@ export function offroadTop(p: OffroadInput, site: OffroadSite, height = offroadS
  */
 export function offroadGround(p: OffroadInput, site: OffroadSite, height?: number, bare = false): Ground {
   const o = offroadSettings(p), { length: L, half } = site, patch = o.offroadRun === 'patch', [from, to] = offroadSpan(o, L), run = to - from, middle = (from + to) / 2;
+  if (isMix(p)) return insertsGround(p, site, offroadTop(o, site, height));
   if (isThing(o.offroadType)) return thingsGround(p, site, offroadTop(o, site, height));
   const top = offroadTop(o, site, height), list = o.offroadKind === 'wood' ? strands(o, site) : [], clear = site.gutter + o.offroadFree;
   const outerBank = offroadBankOn(p, 'outer'), innerBank = offroadBankOn(p, 'inner');
