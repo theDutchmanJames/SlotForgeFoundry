@@ -1,0 +1,145 @@
+// Long bridges: the parts, how they fit together, and a bridge in a layout.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import Module from 'manifold-3d';
+import { createEngine } from '../src/engine.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { pillarsOf, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
+import { angleOf, bridgePanel, bridgeStates, bridgeSteps, chainOf, liftChain, runOf, tidyBridges, underTruss } from '../src/planner-bridge.ts';
+import { newLayout, placeSource, setElevation, surfaces, validateLayout, type Layout, type PieceDef } from '../src/planner-model.ts';
+import { defaultTrack, trackParameters } from '../src/track.ts';
+
+const wasm = await Module();
+wasm.setup();
+const engine = createEngine(wasm), plate = { width: 200, depth: 200, margin: 0 };
+const run = (deg = 12, more: Partial<BridgeRun> = {}): BridgeRun => ({ joints: [0, 200, 400, 600, 800, 1000], origin: [0, 0], angle: 0, start: 0, slope: Math.tan((deg * Math.PI) / 180), left: 70, right: 70, high: 12, ...more });
+const kind = (more: Partial<TrussSettings> = {}): TrussSettings => ({ ...TRUSS_DEFAULTS, ...more });
+
+const tries: [string, BridgeRun, TrussSettings][] = [
+  ['steel, 12 degrees', run(), kind()],
+  ['timber on stone, 30 degrees', run(30), kind({ truss: 'timber', pillar: 'pier', size: 22, every: 1 })],
+  ['a railing on columns, level', run(0, { start: 80 }), kind({ place: 'above', pillar: 'columns', every: 3 })],
+  ['a girder, turned on the table', run(8, { angle: 2.1, origin: [300, -120], start: 40, left: 55, right: 80 }), kind({ truss: 'plate' })],
+  ['pillars alone', run(10), kind({ truss: 'none', pillar: 'columns' })],
+];
+for (const [name, r, t] of tries)
+  test(name + ': every part is whole, fits the others and the road, and lies flat on the plate', () => {
+    const work = new SolidWorkshop(wasm);
+    try {
+      const parts = trussBridge(work, r, t, plate), c = Math.cos(r.angle), s = Math.sin(r.angle);
+      assert.equal(new Set(parts.map((p) => p.id)).size, parts.length);
+      const road = r.joints.slice(1).map((b, i) => {
+        const a = r.joints[i], level = work.own(work.own(wasm.Manifold.cube([b - a, r.left + r.right, r.high])).translate([a, -r.right, 0])), up = work.own(level.transform([1, 0, r.slope, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, r.start, 1]));
+        return work.own(work.own(up.rotate([0, 0, (r.angle * 180) / Math.PI])).translate([r.origin[0], r.origin[1], 0]));
+      });
+      const boxes = parts.map((p) => p.solid.boundingBox());
+      parts.forEach((p, i) => {
+        assert.equal(p.solid.status(), 'NoError', p.id);
+        assert.equal(p.solid.decompose().map((x) => work.own(x)).length, 1, p.id + ' is one piece');
+        assert.ok(boxes[i].min[2] > -1e-6, p.id + ' stays above the table');
+        for (const slab of road) assert.ok(work.and(slab, p.solid).volume() < 0.5, p.id + ' in the road');
+        for (let j = i + 1; j < parts.length; j++) {
+          if ([0, 1, 2].some((k) => boxes[i].min[k] > boxes[j].max[k] || boxes[j].min[k] > boxes[i].max[k])) continue;
+          const v = work.and(p.solid, parts[j].solid).volume();
+          assert.ok(v < 1, p.id + ' in ' + parts[j].id + ': ' + v);
+        }
+        p.printPose!((solid) => {
+          const { min, max } = solid.boundingBox(), low = solid.slice(min[2] + 0.05), size = [max[0] - min[0], max[1] - min[1]].sort((a, b) => a - b);
+          assert.ok(low.area() > (p.id.includes('pillar') ? 40 : 60), p.id + ' stands on ' + low.area());
+          assert.ok(size[1] <= 200.5 || /head|beam|foot/.test(p.id), p.id + ' is ' + size[1] + ' long');
+          if (/pillar/.test(p.id)) assert.ok(max[2] - min[2] <= t.tall + 0.1, p.id + ' is too tall');
+          low.delete();
+        }, true);
+      });
+      // Under every joint lies a head or a beam, right against the road.
+      const under = parts.filter((p) => /head|beam/.test(p.id)).length, high = r.joints.filter((x) => r.start + r.slope * x > 12).length;
+      if (t.truss !== 'none') assert.ok(under >= high, under + ' for ' + high);
+      for (const p of parts.filter((q) => /head|beam/.test(q.id))) {
+        const { min, max } = p.solid.boundingBox(), x = (min[0] + max[0]) / 2, y = (min[1] + max[1]) / 2, along = (x - r.origin[0]) * c + (y - r.origin[1]) * s;
+        const hit = p.solid.rayCast([x, y, 2000], [x, y, -5])[0];
+        assert.ok(Math.abs(hit.position[2] - (r.start + r.slope * along)) < 0.05, p.id + ' meets the road');
+      }
+    } finally { work.close(); }
+  });
+test('pillars: both ends and every so many; one without room is left out, and that is said', () => {
+  const high = run(0, { start: 100 });
+  assert.deepEqual(pillarsOf(high, kind({ every: 1 })).stands, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(pillarsOf(high, kind({ every: 2 })).stands, [0, 2, 4, 5]);
+  assert.deepEqual(pillarsOf(high, kind({ every: 3 })).stands, [0, 3, 5]);
+  const some = pillarsOf({ ...high, blocked: [2] }, kind({ every: 2 }));
+  assert.deepEqual([some.stands, some.missing, Math.max(...some.spans)], [[0, 4, 5], [2], 800]);
+  assert.match(trussNotes({ ...high, blocked: [2] }, kind()).join(' '), /One pillar has no room.*longest span is 800 mm/);
+  assert.match(trussNotes(run(30), kind()).join(), /climbs at 30°/);
+  assert.deepEqual(trussNotes(run(5), kind()), []);
+  for (const each of [60, 135, 200, 350]) {
+    const r = run(10, { joints: Array.from({ length: 7 }, (_, i) => i * each) }), cuts = [0, ...trussCuts(r, kind(), 200), 6 * each];
+    cuts.slice(1).forEach((x, i) => assert.ok((x - cuts[i]) * Math.hypot(1, r.slope) <= 200 && x - cuts[i] > 25, each + ': ' + cuts));
+  }
+  for (const bad of [{ depth: 5 }, { every: 1.5 }, { truss: 'glass' }, { truss: 'none', pillar: 'none' }, { tall: NaN }]) assert.throws(() => validateTruss(kind(bad as never)));
+});
+
+const straight = trackParameters({ ...defaultTrack(), kind: 'straight', length: 200 }), corner = trackParameters({ ...defaultTrack(), kind: 'curve', radius: 220, angle: 45 });
+const source = (name: string, params: object) => ({ name, ...engine.plannerSource({ track: { params, plan: null }, plate, autoFit: false } as never) }) as unknown as PieceDef;
+const defs = new Map([['s1', source('Straight', straight)], ['s2', source('Corner', corner)]]);
+/** Straights in a row with a corner at each end. */
+function layoutOf(n = 5) {
+  const layout = newLayout() as Layout;
+  for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
+  let at = placeSource(layout, defs, 's2');
+  for (let i = 0; i < n; i++) at = placeSource(layout, defs, 's1', at.end);
+  placeSource(layout, defs, 's2', at.end);
+  return { layout, row: layout.nodes.filter((q) => q.source === 's1').map((q) => q.id) };
+}
+test('in a layout: a row of straights climbs in one line, and the bridge stands under it', () => {
+  const { layout, row } = layoutOf(), chain = chainOf(layout, defs, row);
+  assert.deepEqual([chain.ids.length, Math.round(chain.length)], [5, 1000]);
+  liftChain(layout, defs, chain, 0, 180);
+  // The corner behind it comes along, and nothing is torn apart.
+  assert.deepEqual(layout.nodes.filter((n) => n.source === 's2').map((n) => Math.max(...n.h)).sort((a, b) => a - b), [0, 180]);
+  // And the other way round.
+  const turned = structuredClone(layout), now = chainOf(turned, defs, row);
+  liftChain(turned, defs, now, now.b, now.a);
+  const back = chainOf(turned, defs, row);
+  assert.deepEqual([back.a, back.b, back.ids[0]], [0, 180, chain.ids.at(-1)]);
+  layout.bridges = [{ id: 'b', nodes: chain.ids, settings: kind() }];
+  assert.doesNotThrow(() => validateLayout(JSON.parse(JSON.stringify(layout))));
+  const rows = surfaces(layout, defs), [state] = bridgeStates(layout, defs, rows);
+  assert.equal(state.problem, undefined);
+  assert.match(state.notes.join(), /low and the high end the road bends 10° in one sharp kink/);
+  assert.ok(Math.abs(state.run!.slope - 0.18) < 1e-6 && state.run!.joints.length === 6 && state.run!.left >= 69.9);
+  const made = engine.plannerSupports({ requests: [], bridges: [{ id: 'bridge-1', run: state.run, settings: state.bridge.settings }], plate } as never) as unknown as { id: string; name: string; stl: Uint8Array; footprint: unknown[]; fit?: { fits: boolean } }[];
+  assert.ok(made.length > 20 && made.every((p) => p.stl.length > 200));
+  // Only what stands on the table takes room there.
+  assert.ok(made.some((p) => p.id.includes('foot') && p.footprint.length > 0) && made.filter((p) => p.id.includes('beam')).every((p) => p.footprint.length === 0));
+  assert.match(bridgeSteps(state, made), /1000 mm long, climbing at 10.2 degrees[\s\S]*Pillar head/);
+  assert.match(bridgePanel(state, chainOf(layout, defs, chain.ids), (_k, now) => now), /name="pl-brB"[^>]*value="180"/);
+  assert.equal(angleOf(1000 * Math.tan(Math.PI / 6), 1000), 30);
+});
+test('what is no straight row is refused, and a broken bridge says so without stopping the layout', () => {
+  const { layout, row } = layoutOf(4), all = layout.nodes.map((n) => n.id);
+  assert.throws(() => chainOf(layout, defs, all), /Only plain straights/);
+  assert.throws(() => chainOf(layout, defs, [row[0], row[2]]), /without a gap/);
+  assert.throws(() => chainOf(layout, defs, []), /Choose/);
+  liftChain(layout, defs, chainOf(layout, defs, row), 0, 80);
+  layout.bridges = [{ id: 'b', nodes: [...row], settings: kind() }];
+  setElevation(layout, defs, row[1], 20, 60, 0);
+  assert.match(bridgeStates(layout, defs, surfaces(layout, defs))[0].problem!, /no longer climbs in one line/);
+  layout.nodes = layout.nodes.filter((n) => n.id !== row[0]);
+  tidyBridges(layout);
+  assert.deepEqual(layout.bridges[0].nodes, row.slice(1));
+  layout.nodes = [];
+  tidyBridges(layout);
+  assert.equal(layout.bridges, undefined);
+  assert.throws(() => validateBridges([{ id: 'b', nodes: ['x'], settings: {} }], new Set()), /Invalid bridge/);
+  const nodes = [{ id: 'low', h: [0, 0] }, { id: 'high', h: [90, 90] }];
+  assert.equal(underTruss({ a: 'low', b: 'high', clearance: 78 }, { nodes, bridges: [{ id: 'b', nodes: ['high'], settings: kind({ depth: 30 }) }] } as never).clearance, 48);
+});
+test('a pillar leaves room for the road below it', () => {
+  const { layout, row } = layoutOf(4), chain = chainOf(layout, defs, row);
+  liftChain(layout, defs, chain, 90, 90);
+  // Another straight on the table, right across under the second joint.
+  const [a] = layout.nodes.filter((n) => n.id === chain.ids[1]), at = defs.get('s1')!.sections[0].ports[chain.back[1] ? 1 : 0].xy, { pose } = a, c = Math.cos(pose.a), s = Math.sin(pose.a);
+  layout.nodes.push({ ...structuredClone(a), id: 'under', h: [0, 0], pose: { ...pose, x: pose.x + c * at[0] - s * at[1], y: pose.y + s * at[0] + c * at[1], a: pose.a + Math.PI / 2 } });
+  const r = runOf(layout, defs, surfaces(layout, defs), { nodes: chain.ids, settings: kind({ every: 1 }) });
+  assert.deepEqual(r.blocked, [1]);
+});

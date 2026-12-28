@@ -104,8 +104,9 @@ export function trussNotes(run: BridgeRun, t: TrussSettings): string[] {
 }
 
 /** The trusses in pieces that fit the plate: where they are cut, clear of the joints of the road. */
-export function trussCuts(run: BridgeRun, plate: number): number[] {
-  const L = run.joints.at(-1)!, longest = (plate / hypot(1, run.slope)) - 1, beams = beamsAt(run), out: number[] = [];
+export function trussCuts(run: BridgeRun, t: TrussSettings, plate: number): number[] {
+  // Its ends are upright, so on a slope a panel is a little longer than its chords.
+  const L = run.joints.at(-1)!, sec = hypot(1, run.slope), longest = (plate - (run.high + t.depth) * (abs(run.slope) / sec)) / sec - 1, beams = beamsAt(run), out: number[] = [];
   let at = 0;
   while (L - at > longest) {
     let next = at + longest;
@@ -223,7 +224,7 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, t: TrussSetting
 
   // ---- trusses ----
   if (trussed) {
-    const usable = max(plate.width, plate.depth) - 2 * (plate.margin ?? 0), cuts = trussCuts(run, usable), ends = [0, ...cuts, L], held = beams.filter((_, i) => !low(i)), chord = t.truss === 'steel' ? max((V1 - V0) * 0.2, 3.4) : 5;
+    const usable = max(plate.width, plate.depth) - 2 * (plate.margin ?? 0), cuts = trussCuts(run, t, usable), ends = [0, ...cuts, L], held = beams.filter((_, i) => !low(i)), chord = t.truss === 'steel' ? max((V1 - V0) * 0.2, 3.4) : 5;
     const pegs = cuts.flatMap((c) => [-1, 1].flatMap((q) => [V0 + chord / 2 + 1, V1 - chord / 2 - 1].map((v): Vec2 => [c + q * SPLICE.at, v])));
     const s = sheet();
     if (t.truss === 'timber') timber(s, 0, L, V0, V1); else girder(s, 0, L, V0, V1, t.truss === 'steel', [], []);
@@ -253,4 +254,21 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, t: TrussSetting
     }
   }
   return parts;
+}
+
+// ---- in a layout ----
+/** A bridge of a layout: the sections it carries. */
+export interface LayoutBridge { id: string; nodes: string[]; settings: TrussSettings }
+export const MAX_BRIDGES = 40;
+
+export function validateBridges(list: unknown, nodes: ReadonlySet<string>) {
+  if (list === undefined) return;
+  if (!Array.isArray(list) || list.length > MAX_BRIDGES) throw Error('Invalid bridges in the layout file.');
+  const seen = new Set<string>(), ids = new Set<string>();
+  for (const b of list) {
+    if (!/^[\w-]{1,100}$/.test(b?.id) || ids.has(b.id) || !Array.isArray(b.nodes) || !b.nodes.length || !b.nodes.every((id: unknown) => typeof id === 'string' && nodes.has(id) && !seen.has(id)) || new Set(b.nodes).size !== b.nodes.length) throw Error('Invalid bridge in the layout file.');
+    ids.add(b.id);
+    for (const id of b.nodes) seen.add(id);
+    validateTruss({ ...TRUSS_DEFAULTS, ...b.settings });
+  }
 }

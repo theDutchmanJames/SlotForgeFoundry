@@ -70,13 +70,20 @@ export default [
     id: 'bridges',
     title: 'Bridges and supports',
     note: 'Lift part of the track so it passes over another part, with blocks or pegs under it.',
-    words: 'bridge lift height support block peg crossing over figure eight clearance',
+    words: 'bridge lift height support block peg crossing over figure eight clearance truss girder pillar column incline climb angle long railing',
     related: ['slopes', 'planner-sections'],
     body: `<ol class="help-howto">
       <li>Click the road that goes over and choose <b>Height</b>.</li>
       <li>Set the lift at each end. Two ends that join share their height.</li>
       <li>Choose how many supports, and <b>Full-width block</b> or <b>Two pegs</b>.</li>
     </ol>
+    <p>For a <b>Long bridge</b>, level or climbing:</p>
+    <ul class="help-list">
+      <li>Ctrl-click straights that follow each other, choose <b>Height</b> and then <b>Build a bridge</b>.</li>
+      <li>Set the height at both ends, or the angle it <b>Climbs at</b>.</li>
+      <li>The <b>Truss</b> beside the road carries it over its joints. So you can leave pillars out: set <b>One at every so many joints</b>. Where a road passes below, a pillar is left out by itself.</li>
+      <li>Pillars come in parts no higher than your printer. The print kit has a text with the steps.</li>
+    </ul>
     <p class="help-tip"><b>Tip:</b> measure your tallest car and leave some room above it. The space counts from the lower road, not from the table.</p>`,
   },
   {

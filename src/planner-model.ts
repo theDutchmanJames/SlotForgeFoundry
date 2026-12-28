@@ -49,6 +49,8 @@ export interface Layout {
   grounds?: Ground[];
   /** The rocks drawn on it. */
   rocks?: Rock[];
+  /** The long bridges under rows of its straights. */
+  bridges?: LayoutBridge[];
 }
 /** A connector at a section's end: a tab, a socket or a clip, and where it is. */
 export interface PortHardware {
@@ -153,6 +155,7 @@ import { screwFamilyDifference } from './geometry/screw-clip.ts';
 import { validateBuildings } from './planner-buildings.ts';
 import { validateGrounds, type Ground } from './geometry/ground.ts';
 import { validateRocks, type Rock } from './geometry/rocks.ts';
+import { validateBridges, type LayoutBridge } from './geometry/truss-bridge.ts';
 
 export const newLayout = (): Layout => ({
   format: 'slotforge-layout',
@@ -1395,5 +1398,6 @@ export function validateLayout(data: any): Layout {
   validateBuildings(data.buildings);
   validateGrounds(data.grounds);
   validateRocks(data.rocks);
+  validateBridges(data.bridges, ids as Set<string>);
   return data;
 }

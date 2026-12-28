@@ -7,6 +7,7 @@ import { printableSTL, type KitProject } from './kit.ts';
 import { encodeSTL } from './editor.ts';
 import { isScrewClip, screwClipFamily } from './geometry/screw-clip.ts';
 import { isHill } from './geometry/offroad.ts';
+import { trussBridge, type BridgeRun, type TrussPart, type TrussSettings } from './geometry/truss-bridge.ts';
 import { isOffroadHardware, offroadPartKind } from './offroad-list.ts';
 import type { plannerStrip } from './planner-strip.ts';
 import type { CrossSection, Manifold, Ring, Vec2, Wasm } from './types.ts';
@@ -33,6 +34,10 @@ export interface PlannerPlate {
   margin?: number;
 }
 /** A support the planner asks for under a raised road. */
+/** The room a part takes as it lies on the plate. */
+function lyingOutline(part: TrussPart): Vec2[] {
+  return part.printPose!((solid) => { const { min, max } = solid.boundingBox(); return [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]]; }, true);
+}
 export interface SupportRequest {
   start: number;
   end: number;
@@ -340,7 +345,9 @@ export function plannerPrint(
   }
 }
 
-export function plannerSupports(wasm: Wasm, { requests, plate }: { requests: SupportRequest[]; plate: PlannerPlate }, describe: DescribeParts) {
+/** A long bridge to make: its number, and the road it carries. */
+export interface BridgeRequest { id: string; run: BridgeRun; settings: TrussSettings }
+export function plannerSupports(wasm: Wasm, { requests, bridges = [], plate }: { requests: SupportRequest[]; bridges?: BridgeRequest[]; plate: PlannerPlate }, describe: DescribeParts) {
   const work = new SolidWorkshop(wasm),
     occupied: CrossSection[] = [],
     blocks: ReturnType<typeof bridgeBlocks> = [];
@@ -379,9 +386,12 @@ export function plannerSupports(wasm: Wasm, { requests, plate }: { requests: Sup
         ),
       );
     }
+    const first = blocks.length;
+    for (const b of bridges) for (const part of trussBridge(work, b.run, b.settings, plate, b.id)) blocks.push({ ...part, footprintXY: lyingOutline(part) } as unknown as (typeof blocks)[number]);
     return describe(blocks, { plate }).map((m, i) => ({
       ...m,
-      footprint: work.own(blocks[i].solid.project()).toPolygons(),
+      // Of a long bridge only what stands on the table takes room there.
+      footprint: i >= first && blocks[i].solid.boundingBox().min[2] > 0.5 ? [] : work.own(blocks[i].solid.project()).toPolygons(),
       stl: printableSTL(blocks[i], encodeSTL),
     }));
   } finally {

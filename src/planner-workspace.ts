@@ -24,6 +24,8 @@ import { esc, icon } from './ui.ts';
 import { createPlanView } from './planner-view.ts';
 import { plateDrawing } from './plate-drawing.ts';
 import { fitPlate } from './geometry/plate.ts';
+import { bridgePanel, bridgeStates, bridgeSteps, bridgeTyped, chainOf, liftChain, newBridgePanel, readBridge, tidyBridges, underTruss, type BridgeState, type Chain } from './planner-bridge.ts';
+import { TRUSS_DEFAULTS } from './geometry/truss-bridge.ts';
 import {
   newLayout,
   endsOf,
@@ -335,7 +337,7 @@ async function storage(value?: unknown, key = 'planner-layout') {
 // Which settings of the right panel belong to which section button.
 const TAB_FIELDS: Partial<Record<Tab, RegExp>> = {
   section: /^turnoutMode$/,
-  height: /^(a|b|supports|style|pegAcross|pegAlong)$/,
+  height: /^(a|b|supports|style|pegAcross|pegAlong|br[A-Z].*)$/,
   borders: /^border/,
   barriers: /^(left|right)[A-Z]/,
   lines: /^(line|kerb)[A-Z]/,
@@ -420,6 +422,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     net: Network = { ends: [], open: [], joints: new Map() },
     misfits: ReturnType<typeof blockedJoints> = [],
     blocks: SupportBlock[] = [],
+    spans: BridgeState[] = [],
     undo: Step[] = [],
     redo: Step[] = [],
     shelf: 'track' | 'homes' | 'ground' = 'track',
@@ -1138,10 +1141,13 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     const rows = surfaces(next, models),
       hits = crossings(rows, pairMemo),
-      requests = supportRequests(rows);
-    const blocks: SupportBlock[] = requests.length
-      ? await call('plannerSupports', { requests, plate })
+      requests = supportRequests(rows),
+      spans = bridgeStates(next, models, rows),
+      standing = spans.flatMap((b, i) => (b.run ? [{ id: 'bridge-' + (i + 1), run: b.run, settings: b.bridge.settings }] : []));
+    const blocks: SupportBlock[] = requests.length || standing.length
+      ? await call('plannerSupports', { requests, bridges: standing, plate })
       : [];
+    const clear = hits.map((h) => underTruss(h, next));
     const net = endsOf(next, models);
     // Ends that touch but stay apart because their slots are out of line.
     const misfits = blockedJoints(net).filter((j) =>
@@ -1159,7 +1165,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       bends = shelf === 'homes' ? (ofTrack.bends ??= (await call('infillBends', { track: site.track })) as TrackBend[]) : [];
     if (viewMode === 'solid') await loadGrounds(grounds, plans, site);
     const rockMade = await makeRocks(next.rocks ?? [], site.track, plans, viewMode === 'solid');
-    return { rows, hits, blocks, net, misfits, plans, loops, bends, rockMade };
+    return { rows, hits: clear, blocks, spans, net, misfits, plans, loops, bends, rockMade };
   }
   // The rocks, each made again only when it, the track beside it or what it stands on changed.
   const rockCache = new Map<string, { key: string; fine: boolean; plan: RockPlan; parts: ViewPart[] }>();
@@ -1852,7 +1858,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   function adopt(next: PlannerLayout, models: Defs, computed: Awaited<ReturnType<typeof calculate>>, selection: Choice = {}, fit = true) {
     layout = next;
     defs = models;
-    ({ rows, hits, blocks, net, misfits, plans, loops, bends, rockMade } = computed);
+    ({ rows, hits, blocks, spans, net, misfits, plans, loops, bends, rockMade } = computed);
     if (shelf === 'homes') homeList();
     const end =
       net.open.find((e) => e.key === selection.end) ??
@@ -1878,6 +1884,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const next = structuredClone(layout),
       selectedNext = mutator(next) ?? choice;
     followBays(next, models);
+    tidyBridges(next);
     const computed = await calculate(next, models);
     undo.push({ data: layout, choice });
     if (undo.length > 60) undo.shift();
@@ -2589,21 +2596,24 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       )
     );
   }
+  const bridgeAt = (id?: string) => spans.find((b) => id !== undefined && b.bridge.nodes.includes(id));
+  const chainNow = (ids: readonly string[]): { chain: Chain | null; why: string } => { try { return { chain: chainOf(layout, defs, ids), why: '' }; } catch (e) { return { chain: null, why: (e as Error).message }; } };
+  const headroomNote = (under: typeof hits) => (under.length ? sect('Where it crosses', under.map((h) => '<p class="pl-note' + (h.clearance > 0 ? '' : ' warn') + '">' + (h.clearance > 0 ? fmt(h.clearance) + ' mm headroom between the two roads.' : 'The two roads run into each other at this height.') + '</p>').join('')) : '');
   function settingsTab(n: LayoutNode): { html: string; none?: boolean } {
     const none = (text: string) => ({ html: '<p class="pl-note">' + text + '</p>', none: true });
     if (tab === 'section') return { html: sectionTab(n) };
     if (tab === 'height') {
-      const under = hits.filter((h) => h.a === n.id || h.b === n.id);
+      const under = hits.filter((h) => h.a === n.id || h.b === n.id), bridge = bridgeAt(n.id);
+      if (bridge) return { html: bridgePanel(bridge, chainNow(bridge.bridge.nodes).chain, shown) + headroomNote(under) };
+      const row = canRamp(n, recipe(n)) || chosenIds().size > 1 ? chainNow([...chosenIds()]) : null;
       return {
         html: heightTab(
           {
             a: n.h[0], b: n.h[1], supports: n.supports, style: supportStyleOf(n), peg: pegSizeOf(n), ramp: canRamp(n, recipe(n)), several: chosenIds().size > 1,
-            headroom: under.length
-              ? sect('Where it crosses', under.map((h) => '<p class="pl-note' + (h.clearance > 0 ? '' : ' warn') + '">' + (h.clearance > 0 ? fmt(h.clearance) + ' mm headroom between the two roads.' : 'The two roads run into each other at this height.') + '</p>').join(''))
-              : '',
+            headroom: headroomNote(under),
           },
           shown,
-        ),
+        ) + (row ? newBridgePanel(row.chain, row.why) : ''),
       };
     }
     if (tab === 'over') {
@@ -3490,6 +3500,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         hardware: screwHardware(endsOf(layout, defs)),
       }),
     );
+    spans.forEach((state, i) => {
+      if (state.run) files['supports/bridge-' + (i + 1) + '.txt'] = strToU8(bridgeSteps(state, blocks.filter((b) => b.id.startsWith('bridge-' + (i + 1) + '-'))));
+    });
     for (const block of blocks) {
       const file = 'supports/' + cleanName(block.id) + '-x1.stl';
       files[file] = block.stl;
@@ -3812,6 +3825,37 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     if (key === 'join')
       return edit((n) => snapRun(n, defs, choice.end!, field('mate').value));
+    if (key === 'bridge-new') {
+      const { chain, why } = chainNow([...chosenIds()]);
+      if (!chain) throw Error(why);
+      // A row on the table begins with a gentle climb, to see what it does.
+      const flat = chain.a === 0 && chain.b === 0, b = flat ? Math.min(500, Math.round(chain.length * 0.14)) : chain.b;
+      await edit((n) => {
+        liftChain(n, defs, chain, chain.a, b);
+        (n.bridges ??= []).push({ id: crypto.randomUUID(), nodes: chain.ids, settings: { ...TRUSS_DEFAULTS } });
+      });
+      return message('The bridge stands. Set its height, its trusses and its pillars here.');
+    }
+    if (key === 'bridge-turn') {
+      const state = bridgeAt(choice.selected), { chain, why } = chainNow(state?.bridge.nodes ?? []);
+      if (!chain) throw Error(why);
+      return edit((n) => liftChain(n, defs, chain, chain.b, chain.a));
+    }
+    if (key === 'bridge-off') {
+      const state = bridgeAt(choice.selected);
+      if (!state) return;
+      await edit((n) => { n.bridges = n.bridges!.filter((b) => b.id !== state.bridge.id); });
+      return message('The bridge is gone. The road stays at its height.');
+    }
+    if (key === 'elevate' && has('brTruss')) {
+      const state = bridgeAt(choice.selected)!, { chain, why } = chainNow(state.bridge.nodes), settings = readBridge(field as never), a = field('brA').valueAsNumber, b = field('brB').valueAsNumber;
+      if (!chain) throw Error(why);
+      await edit((n) => {
+        if (Math.abs(a - chain.a) > 0.005 || Math.abs(b - chain.b) > 0.005) liftChain(n, defs, chain, a, b);
+        n.bridges!.find((x) => x.id === state.bridge.id)!.settings = settings;
+      });
+      return;
+    }
     if (key === 'elevate') {
       const a = field('a').valueAsNumber,
         b = has('b') ? field('b').valueAsNumber : a,
@@ -3973,6 +4017,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         delete n.buildings;
         delete n.grounds;
         delete n.rocks;
+        delete n.bridges;
         return {};
       });
     if (key === 'current')
@@ -4111,7 +4156,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (isInfillField(input.dataset.plField) && input.type === 'number') return fillField(input);
     if (input.type !== 'number' || !keepDraft(input)) return;
     syncFriendlyControls($('.pl-selection'));
-    if (tab === 'height') liftShown($('.pl-selection'));
+    if (tab === 'height' && input.dataset.plField?.startsWith('br')) { const state = bridgeAt(choice.selected); bridgeTyped($('.pl-selection'), input, (state && chainNow(state.bridge.nodes).chain?.length) || 0); }
+    else if (tab === 'height') liftShown($('.pl-selection'));
     commitBar();
     drawMap();
   });
