@@ -15,6 +15,8 @@ export interface KitPrint {
   mirror?: boolean;
   bytes: Uint8Array;
   count: number;
+  /** Pins and caps: how many of them are in the one file. */
+  together?: number;
 }
 /** A kit file: one different part, its count and the pieces that use it. */
 export interface KitGroup {
@@ -60,7 +62,7 @@ export function kitPieceNames(sources: Record<string, KitSource>): Record<string
 // are matched on their real triangles across the whole layout (the 80-byte
 // STL header only carries a label), so the dovetail key every piece uses is
 // one file too. A mirrored copy prints differently and keeps its own file.
-const KIT_FOLDERS = { road: 'track', border: 'borders', clip: 'hardware', retainer: 'hardware' };
+const KIT_FOLDERS = { road: 'track', border: 'borders', clip: 'hardware', retainer: 'hardware', offroad: 'off-road' };
 function sameTriangles(a: Uint8Array, b: Uint8Array) {
   if (a.length !== b.length) return false;
   for (let i = 80; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -95,6 +97,7 @@ export function printGroups(prints: KitPrint[]): KitGroup[] {
     const shared = g.pieces.size > 1;
     const base =
       cleanName(shared ? g.part : fileBase(g.piece, g.part)).replace(/\s+/g, '-') +
+      (g.together ? '-set-of-' + g.together : '') +
       (g.mirror ? '-mirrored' : '');
     const folder = KIT_FOLDERS[g.role as keyof typeof KIT_FOLDERS] ?? 'parts';
     let file = folder + '/' + base + '-x' + g.count + '.stl';
@@ -105,7 +108,7 @@ export function printGroups(prints: KitPrint[]): KitGroup[] {
       file,
       bytes: g.bytes,
       count: g.count,
-      label: shared ? g.part : g.piece + ' · ' + g.part,
+      label: (shared ? g.part : g.piece + ' · ' + g.part) + (g.together ? ', ' + g.together + ' in one file' : ''),
       usedIn: [...g.pieces].join('; '),
     };
   });

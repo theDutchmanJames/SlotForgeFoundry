@@ -5,13 +5,16 @@ import {
   validateLibraryProfile,
 } from './library-profile.ts';
 import { currentJointSettings } from './geometry/joint-fit.ts';
+import { takesOffroad } from './geometry/offroad.ts';
 import {
   applyPackBorders,
+  applyPackOffroad,
   packRuleExtras,
   rulesFromPieces,
   takesPackBorders,
   validatePackBorders,
   validatePackMarkings,
+  validatePackOffroad,
   validatePackTexture,
   validatePackRules,
   validatePackTrackside,
@@ -29,6 +32,7 @@ import type {
   PackBorders,
   PackDimensions,
   PackMarkings,
+  PackOffroad,
   PackRules,
   PackTexture,
   PackTrackside,
@@ -392,11 +396,15 @@ export function setCollectionBorders(db: Database, id: string, borders: Partial<
 export function setCollectionTexture(db: Database, id: string, texture: Partial<PackTexture>, options?: DefaultsOptions) {
   return setCollectionDefaults(db, id, 'texture', validatePackTexture(texture), options);
 }
+/** The off-road surface of a pack: for its plain straights and corners, a hill for its straights only. */
+export function setCollectionOffroad(db: Database, id: string, offroad: Partial<PackOffroad>, options?: DefaultsOptions) {
+  return setCollectionDefaults(db, id, 'offroad', validatePackOffroad(offroad), options);
+}
 function setCollectionDefaults(
   db: Database,
   id: string,
-  kind: 'trackside' | 'markings' | 'borders' | 'texture',
-  chosen: PackTrackside | PackMarkings | PackBorders | PackTexture,
+  kind: 'trackside' | 'markings' | 'borders' | 'texture' | 'offroad',
+  chosen: PackTrackside | PackMarkings | PackBorders | PackTexture | PackOffroad,
   { expectedRevision, piece }: DefaultsOptions = {},
 ) {
   const row = collectionRow(db, id, expectedRevision);
@@ -413,16 +421,20 @@ function setCollectionDefaults(
     const edited = piece && r.id === piece.id;
     const track = edited ? structuredClone(piece.track) : JSON.parse(r.track);
     // A turnout is a bare road: it takes no barriers, lines or kerbs, and
-    // keeps the settings it has. A texture is for plain straights and corners.
+    // keeps the settings it has. A texture and an off-road surface are for
+    // plain straights and corners.
     const takes =
       kind === 'texture'
         ? takesRoadTexture(track.params)
         : kind === 'borders'
           ? takesPackBorders(track.params)
+          : kind === 'offroad'
+            ? takesOffroad(track.params)
           : track.params.special?.type !== 'turnout';
     if (!takes && !edited) continue;
     if (takes) {
       if (kind === 'borders') applyPackBorders(track.params, chosen as PackBorders);
+      else if (kind === 'offroad') applyPackOffroad(track.params, chosen as PackOffroad);
       else Object.assign(track.params, chosen);
       changed++;
     }
@@ -476,7 +488,7 @@ export function setCollectionProfile(
   updateRevision(db, id, profile, row.revision);
 }
 
-// The dimensions of a pack. Its lines, texture, trackside and borders stay
+// The dimensions of a pack. Its lines, texture, off-road surface, trackside and borders stay
 // unless the rules given set them.
 export function setCollectionRules(db: Database, id: string, rules: Partial<PackRules>, { expectedRevision }: Expected = {}) {
   const row = collectionRow(db, id, expectedRevision);

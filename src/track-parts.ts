@@ -1,8 +1,10 @@
 import { esc, icon } from './ui.ts';
+import { OFFROAD_PART_ORDER, offroadPartKind, offroadPartLabel, printQuantity } from './offroad-list.ts';
 
 const families = {
   road: 'Road sections',
   border: 'Borders',
+  offroad: 'Off-road parts',
   clip: 'Clips',
   retainer: 'Quarter-turn keepers',
   support: 'Bridge supports',
@@ -32,6 +34,8 @@ interface TrackPart {
   role?: string;
   fabricationKey?: string;
   clipType?: string;
+  /** How many to print; one when left out. */
+  quantity?: number;
 }
 /** The parts of one family (or one kind of clip) in the list. */
 interface PartGroup {
@@ -53,9 +57,10 @@ export function groupTrackParts(parts: TrackPart[]): ListedGroup[] {
     const hardware = role === 'clip' || role === 'retainer';
     if (!byRole.has(role)) byRole.set(role, new Map());
     const familiesForRole = byRole.get(role)!;
-    const key = hardware ? part.fabricationKey || part.clipType || role : role;
+    const loose = role === 'offroad' ? offroadPartKind(part) : null;
+    const key = hardware ? part.fabricationKey || part.clipType || role : (loose ?? role);
     if (!familiesForRole.has(key)) {
-      const label = role === 'clip' ? clipNames[part.clipType as keyof typeof clipNames] : undefined;
+      const label = role === 'clip' ? clipNames[part.clipType as keyof typeof clipNames] : loose ? offroadPartLabel(loose) : undefined;
       familiesForRole.set(key, {
         role,
         key,
@@ -68,6 +73,8 @@ export function groupTrackParts(parts: TrackPart[]): ListedGroup[] {
 
   return Object.keys(families).flatMap((role) => {
     const variants = [...(byRole.get(role)?.values() ?? [])];
+    if (role === 'offroad')
+      variants.sort((a, b) => OFFROAD_PART_ORDER.indexOf(a.key as 'pad') - OFFROAD_PART_ORDER.indexOf(b.key as 'pad'));
     return variants.map((group, index) => {
       const duplicateLabel = variants.some(
         (other) => other !== group && other.label === group.label,
@@ -77,7 +84,7 @@ export function groupTrackParts(parts: TrackPart[]): ListedGroup[] {
       return {
         ...group,
         id:
-          variants.length === 1
+          variants.length === 1 && role !== 'offroad'
             ? role
             : role + '-' + encodeURIComponent(group.key),
         label: duplicateLabel
@@ -117,7 +124,7 @@ function memberRow(part: TrackPart, index: number, group: PartGroup, hidden: Set
   const visibilityAction = (shown ? 'Hide ' : 'Show ') + name;
   return `<li class="part-row${selected === part.id ? ' selected' : ''}" data-part-shown="${shown}">
     <button type="button" id="assembly-select-${id}" data-part="${id}" title="${name}" aria-current="${selected === part.id}">
-      <strong>${name}</strong>
+      <strong>${name}</strong>${printQuantity(part) > 1 ? `<small>×${printQuantity(part)}</small>` : ''}
     </button>
     <button type="button" id="assembly-visible-${id}" class="icon-button" data-visible="${id}" aria-pressed="${shown}" aria-label="${visibilityAction}" title="${visibilityAction}">${shown ? eyes.shown : eyes.hidden}</button>
   </li>`;
@@ -128,7 +135,7 @@ export function trackPartsMarkup(groups: ListedGroup[], expanded: Set<string>, h
     .map((group) => {
       const id = esc(group.id);
       const label = esc(group.label);
-      const count = group.parts.length;
+      const count = group.parts.reduce((n, part) => n + printQuantity(part), 0);
       const open = expanded.has(group.id);
       const containsSelected = group.parts.some((part) => part.id === selected);
       const visibility = groupVisibility(group, hidden);

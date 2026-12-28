@@ -12,6 +12,7 @@ import {
 import { screwName } from './geometry/screw-clip.ts';
 import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
 import { assemblyNotes, wiringDiagram } from './special-print.ts';
+import { isOffroadHardware, offroadPartKind, printQuantity } from './offroad-list.ts';
 import type { LooseHardware } from './geometry/fork-clip.ts';
 import type { SpecialPiece } from './special-pieces.ts';
 import type { TrackParams } from './track.ts';
@@ -23,7 +24,10 @@ export type EncodeSTL = (solid: Manifold, header?: string) => Uint8Array;
 /** A part as printableSTL() places it on the bed. */
 export interface PrintPart {
   solid: Manifold;
+  id?: string;
   role?: string;
+  /** How many to print; one when left out. */
+  quantity?: number;
   clipType?: string | null;
   printsUpright?: boolean;
   printPose?: LooseHardware['printPose'];
@@ -85,6 +89,7 @@ const PREFIXES: Record<string, string> = {
   driveTemplate: 'T',
   barrier: 'W',
   fence: 'F',
+  offroad: 'O',
   body: 'P',
   addition: 'A',
 };
@@ -104,6 +109,7 @@ const COLORS: Record<string, string> = {
   driveTemplate: '#b8bec6',
   barrier: '#c9c4b8',
   fence: '#8d949c',
+  offroad: '#c9a66b',
   body: '#a6b8c4',
   addition: '#80bda7',
 };
@@ -216,7 +222,7 @@ function assemblyMap(entries: Placement[], groups: KitGroup[], project: KitProje
     '<text x="26" y="58" font-size="14">Assembly map · top view · print quantities below</text>',
   ];
   // Show the locations of underside hardware on top of the deck outlines.
-  const mapLayer: Record<string, number> = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, driveTemplate: 0.5, turnoutArm: 2, clip: 2, retainer: 3 };
+  const mapLayer: Record<string, number> = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, driveTemplate: 0.5, offroad: 1, turnoutArm: 2, clip: 2, retainer: 3 };
   const mapOrder = entries
     .slice()
     .sort((a, b) => (mapLayer[a.role] ?? 0) - (mapLayer[b.role] ?? 0));
@@ -271,6 +277,84 @@ function assemblyMap(entries: Placement[], groups: KitGroup[], project: KitProje
   return out.join('\n');
 }
 
+const GAP = 3; // between the copies of a part in one file, mm
+/** The same print so many times over, spread out in a block about as deep as it is wide. */
+export function repeatSTL(bytes: Uint8Array, count: number) {
+  if (count < 2) return bytes;
+  const from = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    triangles = from.getUint32(80, true),
+    corner = (t: number, c: number, axis: number) => 84 + t * 50 + 12 + c * 12 + axis * 4;
+  const size = [0, 1].map((axis) => {
+    let low = Infinity, high = -Infinity;
+    for (let t = 0; t < triangles; t++)
+      for (let c = 0; c < 3; c++) {
+        const v = from.getFloat32(corner(t, c, axis), true);
+        low = Math.min(low, v);
+        high = Math.max(high, v);
+      }
+    return high - low + GAP;
+  });
+  const columns = Math.max(1, Math.min(count, Math.round(Math.sqrt((count * size[1]) / size[0])))),
+    rows = Math.ceil(count / columns),
+    out = new Uint8Array(84 + count * triangles * 50),
+    to = new DataView(out.buffer);
+  out.set(bytes.subarray(0, 80));
+  to.setUint32(80, count * triangles, true);
+  for (let i = 0; i < count; i++) {
+    const move = [((i % columns) - (columns - 1) / 2) * size[0], (Math.floor(i / columns) - (rows - 1) / 2) * size[1]],
+      start = i * triangles;
+    out.set(bytes.subarray(84, 84 + triangles * 50), 84 + start * 50);
+    for (let t = 0; t < triangles; t++)
+      for (let c = 0; c < 3; c++)
+        for (const axis of [0, 1]) to.setFloat32(corner(start + t, c, axis), from.getFloat32(corner(t, c, axis), true) + move[axis], true);
+  }
+  return out;
+}
+// Turns a loose pin or a cap onto its best side: a pin lies down, on its flat
+// side if it has one, and a cap on the larger of its two faces.
+function onItsBestSide<T>(part: { solid: Manifold; id: string; role?: string }, use: (solid: Manifold) => T): T {
+  const { min, max } = part.solid.boundingBox(),
+    [x, y, z] = [0, 1, 2].map((i) => max[i] - min[i]),
+    standing = z > Math.max(x, y),
+    turns: [number, number, number][] =
+      offroadPartKind(part) === 'cap'
+        ? [[0, 0, 0], [180, 0, 0]]
+        : [0, 90, 180, 270].map((roll) => (standing ? [0, 90, roll] : x >= y ? [roll, 0, 0] : [0, roll, 0]));
+  let best: Manifold | undefined,
+    most = -1;
+  try {
+    for (const [i, turn] of turns.entries()) {
+      // A standing pin is rolled about its own axis before it is laid down.
+      const rolled = standing && turn[2] ? part.solid.rotate([0, 0, turn[2]]) : part.solid,
+        turned = rolled.rotate(standing && turns.length === 4 ? [0, 90, 0] : turn);
+      if (rolled !== part.solid) rolled.delete();
+      const foot = turned.slice(turned.boundingBox().min[2] + 0.02),
+        area = foot.area();
+      foot.delete();
+      // Equal but for rounding: the pose it was made in stays.
+      if (i === 0 || area > most * 1.01 + 0.01) {
+        best?.delete();
+        best = turned;
+        most = area;
+      } else turned.delete();
+    }
+    return use(best!);
+  } finally {
+    best?.delete();
+  }
+}
+// The off-road parts are made as they print: a pad with its flat underside
+// down. Pins and caps come as many together as the piece needs.
+function offroadSTL(part: PrintPart & { id: string }, encodeSTL: EncodeSTL, clipType: PrintPart['clipType']) {
+  const flat = (solid: Manifold) => onPrintPlane(solid, false, (placed) => encodeSTL(placed, clipSTLHeader(clipType)));
+  return repeatSTL(
+    isOffroadHardware(part) && !part.printPose
+      ? onItsBestSide(part, flat)
+      : withPrintableSolid<Uint8Array>(part, flat, { sideDown: true }),
+    printQuantity(part),
+  );
+}
+
 export function printableSTL(
   part: PrintPart,
   encodeSTL: EncodeSTL,
@@ -281,6 +365,7 @@ export function printableSTL(
   const roadFaceDown = (part.role === 'road' || part.role === 'border') &&
     !printsFaceUp(project) &&
     (printRoadFaceDown || isFlatCrossingProject(project) || (project?.mode === 'track' && project.track.params.special));
+  if (part.role === 'offroad' && part.id) return offroadSTL(part as PrintPart & { id: string }, encodeSTL, clipType);
   // A pivot pin is listed with the bearings but prints flange down, as drawn.
   const faceDown = (part.role === 'turnoutBearing' && !part.printsUpright) || roadFaceDown;
   return withPrintableSolid<Uint8Array>(
@@ -319,6 +404,14 @@ export function packBarrierSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, pr
   return packRoleSTLs(barriers, encodeSTL, project);
 }
 
+/** The loose off-road parts of a piece, each in its own file; the pins and the caps all together in theirs. */
+export function packOffroadSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
+  const loose = parts.filter((part) => part.role === 'offroad');
+  if (!loose.length)
+    throw Error('This piece has no loose off-road parts to export.');
+  return packRoleSTLs(loose, encodeSTL, project);
+}
+
 export function packSupportSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
   const supports = parts.filter((part) => part.role === 'support');
   if (!supports.length)
@@ -348,7 +441,8 @@ export function packKit(
       project.mode === 'track' &&
       (part.role === 'clip' || part.role === 'retainer') &&
       part.fabricationKey;
-    const bounds = part.solid.boundingBox();
+    const bounds = part.solid.boundingBox(),
+      many = printQuantity(part);
     let group = design ? byDesign.get(design) : undefined;
     if (!group) {
       const bytes = printableSTL(part, encodeSTL, part.clipType, project);
@@ -367,8 +461,8 @@ export function packKit(
         const name =
           design && part.role === 'clip' && !part.clipType
             ? 'Spring clip'
-            : String(part.name);
-        const file = 'parts/' + id + '-' + cleanName(name) + '.stl';
+            : String(part.name) + (many > 1 ? ' · ' + many + ' in one file' : '');
+        const file = 'parts/' + id + '-' + cleanName(many > 1 ? part.name + ' x' + many : name) + '.stl';
         group = { id, name, file, bytes, instances: [] };
         if (part.role === 'support')
           group.supportHeight = Number(
@@ -382,6 +476,8 @@ export function packKit(
       if (design) byDesign.set(design, group);
     }
     group.instances.push(part.id);
+    // Pins and caps fit in any of the holes: they have no place on the map.
+    if (isOffroadHardware(part)) continue;
     placements.push({
       id: group.id,
       instance: part.id,

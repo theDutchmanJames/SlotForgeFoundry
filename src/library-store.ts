@@ -31,6 +31,7 @@ import {
   setCollectionTrackside,
   setCollectionMarkings,
   setCollectionTexture,
+  setCollectionOffroad,
   setCollectionBorders,
   readBuildings,
   readBuilding,
@@ -48,6 +49,7 @@ import type {
 import type {
   PackBorders,
   PackMarkings,
+  PackOffroad,
   PackRules,
   PackTexture,
   PackTrackside,
@@ -226,6 +228,8 @@ export async function openTrackLibrary() {
       write((db) => setCollectionMarkings(db, id, markings, options)),
     setTexture: (id: string, texture: Partial<PackTexture>, options?: DefaultsOptions) =>
       write((db) => setCollectionTexture(db, id, texture, options)),
+    setOffroad: (id: string, offroad: Partial<PackOffroad>, options?: DefaultsOptions) =>
+      write((db) => setCollectionOffroad(db, id, offroad, options)),
     setBorders: (id: string, borders: Partial<PackBorders>, options?: DefaultsOptions) =>
       write((db) => setCollectionBorders(db, id, borders, options)),
     setTrackside: (id: string, trackside: Partial<PackTrackside>, options?: DefaultsOptions) =>

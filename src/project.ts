@@ -6,6 +6,7 @@ import { checkHollowExtras } from './geometry/shell-simplify.ts';
 import { braidRaised, type RoadSettings } from './geometry/solids.ts';
 import type { CustomRecipe } from './custom-track.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
+import { OFFROAD_KEYS, validateOffroad } from './geometry/offroad.ts';
 import { validateSpecialType } from './special-pieces.ts';
 import { currentJointSettings } from './geometry/joint-fit.ts';
 import { validateConnectorCounts } from './geometry/placements.ts';
@@ -678,6 +679,7 @@ export function checkProject(p: any): Project {
   params = { ...TRACKSIDE_DEFAULTS, ...params };
   validateConnectorCounts(params.connectorCounts);
   validateSpecialType(params);
+  if (OFFROAD_KEYS.some((key) => params[key] !== undefined)) validateOffroad(params);
   if (params.special && (p.track.plan || p.track.custom))
     throw Error('The saved piece contains both a special template and a separate drawing.');
   if (params !== p.track.params) p = { ...p, track: { ...p.track, params } };

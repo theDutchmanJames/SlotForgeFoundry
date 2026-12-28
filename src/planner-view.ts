@@ -7,6 +7,9 @@ import type { RockPlan } from './geometry/rocks.ts';
 import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
 import { slotTitle } from './slot-position.ts';
 import { planShapes, type LayoutBuilding } from './planner-buildings.ts';
+import { hasOffroad, isHill } from './geometry/offroad.ts';
+import { offroadColours } from './geometry/offroad-surface.ts';
+import { isOffroadHardware, offroadSurface, offroadSurfaceName } from './offroad-list.ts';
 import type { Ring, Vec2 } from './types.ts';
 
 /** What the plan view draws: the placed sections, their ends, what is chosen, and the buildings. */
@@ -60,6 +63,12 @@ const points = (path: readonly (readonly number[])[]) =>
   path.map(([x, y]) => digits(x) + ',' + digits(-y)).join(' ');
 const pathD = (loops: readonly (readonly (readonly number[])[])[]) =>
   loops.map((loop) => 'M' + points(loop) + 'Z').join(' ');
+// An off-road surface in its own colour, thin enough to see what is chosen
+// under it. A hill is the road itself, so that is what gets the colour.
+const offroadMarkup = (params: PieceDef['track']['params'], d: string) =>
+  '<path class="pm-offroad" style="fill:#' + offroadColours(params)[1].toString(16).padStart(6, '0') + ';fill-opacity:.45;stroke:none" d="' + d + '"/>';
+// Loose pins and caps lie nowhere in particular: they are listed, not drawn.
+const isPlaced = (part: SourceMesh | undefined) => !!part && !isOffroadHardware(part);
 // Placed copies are kept while their section stays put, so the 3D view only
 // builds meshes for what changed. Edge lines belong to the source part: every
 // placement of a part shares the same triangles, so they are worked out once.
@@ -280,7 +289,7 @@ export function createPlanView(
         def.sections[n.index].parts
           .filter(
             (id) =>
-              !free.has(n.id + ':' + def.sections[n.index].hardwareEnds[id]),
+              !free.has(n.id + ':' + def.sections[n.index].hardwareEnds[id]) && isPlaced(sourcePartMap(def).get(id)),
           )
           .map((id) =>
             placedFor(
@@ -326,6 +335,8 @@ export function createPlanView(
         const s = def.sections[n.index],
           map = sourcePartMap(def),
           slot = slotTitle(def.track.params);
+        // The road over its borders, and what lies on the road over that.
+        const layer = (part: SourceMesh) => (part.role === 'road' ? 1 : part.role === 'offroad' ? 2 : 0);
         const path = (id: string) =>
           pathD(
             (map.get(id)!.outline ?? []).map((loop) =>
@@ -333,19 +344,21 @@ export function createPlanView(
             ),
           );
         const piece = s.parts
-          .filter((id) => map.get(id)!.outline)
+          .filter((id) => map.get(id)!.outline && isPlaced(map.get(id)))
           .sort(
             (a, b) =>
-              Number(map.get(a)!.role === 'road') -
-              Number(map.get(b)!.role === 'road'),
+              layer(map.get(a)!) - layer(map.get(b)!),
           )
           .map(
             (id) =>
-              '<path class="pm-' +
-              map.get(id)!.role +
-              '" d="' +
-              path(id) +
-              '"/>',
+              map.get(id)!.role === 'offroad'
+                ? offroadMarkup(def.track.params, path(id))
+                : '<path class="pm-' +
+                  map.get(id)!.role +
+                  '" d="' +
+                  path(id) +
+                  '"/>' +
+                  (map.get(id)!.role === 'road' && isHill(def.track.params) ? offroadMarkup(def.track.params, path(id)) : ''),
           )
           .join('');
         const lanes = s.lanes
@@ -369,6 +382,7 @@ export function createPlanView(
           ' · ' +
           esc(s.road) +
           (slot && !def.name.includes(slot) ? ' · ' + esc(slot) : '') +
+          (hasOffroad(def.track.params) ? ' · ' + esc(offroadSurfaceName(offroadSurface(def.track.params))) : '') +
           '</title>' +
           piece +
           (along?.svg ?? '') +

@@ -6,6 +6,8 @@ import { installPart, type BridgePart, type BridgePose } from './geometry/bridge
 import { printableSTL, type KitProject } from './kit.ts';
 import { encodeSTL } from './editor.ts';
 import { isScrewClip, screwClipFamily } from './geometry/screw-clip.ts';
+import { isHill } from './geometry/offroad.ts';
+import { isOffroadHardware, offroadPartKind } from './offroad-list.ts';
 import type { plannerStrip } from './planner-strip.ts';
 import type { CrossSection, Manifold, Ring, Vec2, Wasm } from './types.ts';
 
@@ -89,6 +91,11 @@ export function sectionsFor(parts: TrackResult[], p: TrackParams) {
   );
   const portHardware: Record<string, number> = {};
   for (const part of parts.filter((v) => v.role !== 'road')) {
+    // Pins and caps are for the whole piece: they come with its first section.
+    if (isOffroadHardware(part)) {
+      sections[0].parts.push(part.id);
+      continue;
+    }
     const box = part.solid.boundingBox(),
       q = middle(box.min, box.max);
     let idx = 0,
@@ -149,6 +156,26 @@ export function sectionsFor(parts: TrackResult[], p: TrackParams) {
   }));
 }
 
+// Where an off-road part lies on the plan: a pad by its flat underside, which
+// is as wide as it gets, anything else by its shadow.
+export function offroadOutline(part: TrackResult): Vec2[][] | undefined {
+  if (part.role !== 'offroad' || isOffroadHardware(part)) return undefined;
+  const section = offroadPartKind(part) === 'pad' ? part.solid.slice(part.solid.boundingBox().min[2] + 0.02) : part.solid.project(),
+    plain = section.simplify(0.05);
+  try {
+    return plain.toPolygons();
+  } finally {
+    plain.delete();
+    section.delete();
+  }
+}
+// A loose surface on a ramp lies flat on it: it is a little longer than on the
+// level, as the ramp is, and its underside stays flat.
+export function layOnRamp(work: SolidWorkshop, part: TrackResult, { slope, direction: [x, y] }: BridgePose) {
+  const more = Math.hypot(1, slope) - 1;
+  part.solid = work.own(part.solid.transform([1 + more * x * x, more * x * y, 0, 0, more * x * y, 1 + more * y * y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+}
+
 export function plannerSource(
   wasm: Wasm,
   // any: a track piece sent from the page, checked by checkProject()
@@ -165,6 +192,8 @@ export function plannerSource(
   // A turnout prints as one road piece: it is never cut to fit a plate.
   const whole = p.special?.type === 'turnout';
   if (whole) autoFit = false;
+  // Nor is a hill: its road is one part, but its borders can be cut.
+  const hill = isHill(p);
   let parts: TrackResult[] = [],
     warning = '';
   const free = () => {
@@ -200,7 +229,7 @@ export function plannerSource(
   try {
     // A piece that plainly cannot fit as it is starts at the fewest segments whose outlines can: one build
     // instead of one too many. Matching border seams allow a partial corner to keep its own borders.
-    if (autoFit) {
+    if (autoFit && !hill) {
       p.segments = quickSegmentCount(p, plate);
       alignBorderCuts();
     }
@@ -212,6 +241,7 @@ export function plannerSource(
     }
     if (
       autoFit &&
+      !hill &&
       (firstError || parts.some((v) => v.role === 'road' && !fits(v)))
     ) {
       const answer = chooseSegmentation(wasm, p, plan, plate, 'road-1');
@@ -238,10 +268,12 @@ export function plannerSource(
     }
     if (whole && parts.some((v) => v.role === 'road' && !fits(v)))
       warning = 'A turnout prints as one road piece, and this one is larger than the print plate.';
+    if (autoFit && hill && parts.some((v) => v.role === 'road' && !fits(v)))
+      warning = 'A hill prints as one road piece, and this one is larger than the print plate. Use a shorter straight.';
     const sections = sectionsFor(parts, p);
     const meshes = describe(parts, project);
     meshes.forEach((m, i) => {
-      m.outline = parts[i].outline;
+      m.outline = parts[i].outline ?? offroadOutline(parts[i]);
     });
     return { track: project.track, sections, meshes, warning };
   } finally {
@@ -281,8 +313,9 @@ export function plannerPrint(
           kerbMarkings: undefined,
           jointGuides: undefined,
         };
-        const loose = part.role === 'clip' || part.role === 'retainer';
-        if (pose?.slope && !loose)
+        const loose = part.role === 'clip' || part.role === 'retainer' || isOffroadHardware(part);
+        if (pose?.slope && offroadPartKind(part) === 'pad') layOnRamp(work, part, pose);
+        else if (pose?.slope && !loose)
           installPart(work, part as BridgePart, pose, track.params.height);
         const bytes = printableSTL(
           part,
