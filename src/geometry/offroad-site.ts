@@ -15,6 +15,8 @@ export interface OffroadRoad {
   slotWidth: number;
   braidWidth: number;
   braidGap: number;
+  wall: number;
+  hollow: boolean;
 }
 export function offroadSite(p: OffroadRoad): OffroadSite {
   const curve = p.kind === 'curve', length = curve ? (p.radius * p.angle * Math.PI) / 180 : p.length;
@@ -22,7 +24,7 @@ export function offroadSite(p: OffroadRoad): OffroadSite {
     length,
     half: p.width / 2,
     radius: curve ? p.radius : 0,
-    lanes: (s) => Array.from({ length: p.lanes }, (_, i) => laneOffsetAt(p as Parameters<typeof laneOffsetAt>[0], i, Math.max(0, Math.min(1, s / length + 0.5)))),
+    lanes: (s) => Array.from({ length: p.lanes }, (_, i) => laneOffsetAt(p, i, Math.max(0, Math.min(1, s / length + 0.5)))),
     gutter: p.slotWidth / 2 + (p.braidWidth > 0 ? p.braidGap + p.braidWidth : 0),
   };
 }
