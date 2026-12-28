@@ -249,7 +249,7 @@ export const isFused = (p: OffroadInput | null | undefined) => hasPads(p) && (p 
 export const hasHoles = (p: OffroadInput | null | undefined) => {
   if (!p) return false;
   const s = offroadSettings(p);
-  return !isHill(p) && (s.offroadHoles === 'grid' || (hasPads(p) && s.offroadHold === 'pins'));
+  return !isHill(p) && !isFused(p) && (s.offroadHoles === 'grid' || (hasPads(p) && s.offroadHold === 'pins'));
 };
 /** The widest side piece there is room for: inside a bend its middle is in the way. */
 export const offroadBankRoom = (p: OffroadInput, side: 'outer' | 'inner') => {
