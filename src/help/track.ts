@@ -157,6 +157,7 @@ export default [
       <li>A surface is made of loose parts beside the slot. <b>Loose pins</b> hold them in holes in the road, or you glue or tape them. On a <b>Rolling road</b>, a bridge or a crest the road itself rises instead.</li>
       <li><b>Your car</b> shows a car driving over it and says in words what goes wrong. Choose the car that is most like yours, or fill in your own sizes under <b>Measure your car</b>.</li>
       <li><b>Highest for my car</b> sets the height to the most that car should manage.</li>
+      <li>A car on a high surface sits further from the track, so its magnet holds less. At speed, a steep crest can throw the guide out of the slot. Keep fast parts low.</li>
       <li><b>Lift</b>, below the 3D view, lifts the loose parts off the road so that you can look under them.</li>
       <li><b>For other tracks</b> saves the loose parts without pins, for track you already have.</li>
     </ul>

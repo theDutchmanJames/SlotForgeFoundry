@@ -26,12 +26,12 @@ export default [
     id: 'planner-sections',
     title: 'Changing placed sections',
     note: 'Click a section to change its height, borders, barriers, lines or road surface in this layout only.',
-    words: 'select section border borders runoff barriers lines kerbs several ctrl click',
+    words: 'select section border borders runoff barriers lines kerbs offroad dunes several ctrl click',
     related: ['planner', 'planner-link', 'trackside', 'bridges'],
     body: `<ol class="help-howto">
       <li>Click a section on the map.</li>
       <li>Choose which sections to change: <b>This one</b>, <b>All alike</b> (the same piece) or <b>All</b>. Ctrl-click or Shift-click adds sections yourself. The blue ones will change.</li>
-      <li>Choose what to change above the map: <b>Height</b>, <b>Borders</b>, <b>Barriers</b>, <b>Lines and kerbs</b>, <b>Road surface</b> or <b>Over the track</b>.</li>
+      <li>Choose what to change above the map: <b>Height</b>, <b>Borders</b>, <b>Barriers</b>, <b>Lines and kerbs</b>, <b>Road surface</b>, <b>Off-road</b> or <b>Over the track</b>.</li>
       <li>The map shows the change. Choose <b>Apply</b> to keep it, or the arrow beside it to drop it.</li>
     </ol>
     <ul class="help-list">
