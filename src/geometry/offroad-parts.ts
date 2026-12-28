@@ -15,7 +15,7 @@ import type { Manifold, Vec2 } from '../types.ts';
 export { validateOffroadHoles } from './offroad-pins.ts';
 
 /** How fine the ground is made, mm: for the print, and for a plan. */
-export const OFFROAD_MESH = Object.freeze({ fine: 1, plan: 4 });
+export const OFFROAD_MESH = Object.freeze({ draft: 0.8, fine: 0.4, extra: 0.25, plan: 4 });
 /** Left open at each end of a pad or side piece at a joint, and between a side piece and the road, mm. */
 export const OFFROAD_GAP = 0.1;
 const BESIDE = 0.15;
@@ -198,7 +198,7 @@ function clearSpots(work: SolidWorkshop, p: OffroadTrack, site: OffroadSite, roa
  * `others` are all parts of the piece so far, to lay the small parts clear of.
  */
 export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p: OffroadTrack, roads: RoadPart[], others: { pieces: WorkPart[]; loose: { solid: Manifold }[] }): OffroadWork {
-  const o = offroadSettings(p), plain = offroadSite(p), loose: OffroadPart[] = [], small: OffroadPart[] = [], step = work.planning ? OFFROAD_MESH.plan : OFFROAD_MESH.fine;
+  const o = offroadSettings(p), plain = offroadSite(p), loose: OffroadPart[] = [], small: OffroadPart[] = [], step = work.planning ? OFFROAD_MESH.plan : OFFROAD_MESH[o.offroadDetail as 'fine'] ?? OFFROAD_MESH.fine;
   // The ground asks for the slots at every place: once for each row is enough.
   let last = NaN, lanes: number[] = [];
   const site: OffroadSite = { ...plain, lanes: (s) => { if (s !== last) { last = s; lanes = plain.lanes(s); } return lanes; } };

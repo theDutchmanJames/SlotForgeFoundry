@@ -43,7 +43,9 @@ export const OFFROAD_TYPES: Readonly<Record<string, readonly (readonly [string, 
 });
 
 /** The types where the road rises with its slot. They are special road pieces: no loose pads, no pins. */
-export const HILL_TYPES: readonly string[] = Object.freeze(['road', 'twin', 'bridge', 'planks', 'arch', 'crest']);
+export const HILL_TYPES: readonly string[] = Object.freeze(['road', 'arch', 'crest']);
+/** Decks of which the user says whether the slot rises along (a hill) or stays level with the track (loose parts beside it). */
+export const DECK_TYPES: readonly string[] = Object.freeze(['bridge', 'planks']);
 
 export interface OffroadSettings {
   offroadKind: string;
@@ -53,6 +55,11 @@ export interface OffroadSettings {
   /** How far a hill lifts the road, mm; the whole of it, the way up or the way down. */
   offroadHill: number;
   offroadHillPart: string;
+  /** A deck: whether the slot stays level with the track, or rises with it. */
+  offroadSlot: string;
+  /** Under a bridge: open from side to side, or closed; and how many arches a stone bridge has. */
+  offroadOpen: string;
+  offroadArches: number;
   offroadWave: number;
   offroadSize: number;
   offroadCount: number;
@@ -93,6 +100,10 @@ export interface OffroadSettings {
   offroadHoles: string;
   offroadPitch: number;
   offroadCaps: boolean;
+  /** How the parts lie on the printer: on their side the layers follow the relief. */
+  offroadPrint: string;
+  /** How fine the surface is drawn. */
+  offroadDetail: string;
 }
 
 export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
@@ -101,6 +112,9 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadHeight: 4,
   offroadHill: 10,
   offroadHillPart: 'whole',
+  offroadSlot: 'level',
+  offroadOpen: 'open',
+  offroadArches: 1,
   offroadWave: 110,
   offroadSize: 14,
   offroadCount: 9,
@@ -139,6 +153,8 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadHoles: 'needed',
   offroadPitch: 20,
   offroadCaps: true,
+  offroadPrint: 'side',
+  offroadDetail: 'fine',
 });
 export const OFFROAD_KEYS = Object.freeze(Object.keys(OFFROAD_DEFAULTS) as (keyof OffroadSettings)[]);
 
@@ -171,11 +187,16 @@ export const OFFROAD_LIMITS = Object.freeze({
   offroadPinFit: [0, 0.6, 'The fit of the pins', ' mm'],
   offroadSpare: [0, 20, 'The number of spare pins', ''],
   offroadPitch: [10, 60, 'The distance between the holes', ' mm'],
+  offroadArches: [1, 5, 'The number of arches', ''],
 } as const);
-const WHOLE = ['offroadCount', 'offroadSeed', 'offroadSpare'];
+const WHOLE = ['offroadCount', 'offroadSeed', 'offroadSpare', 'offroadArches'];
 
 export const OFFROAD_CHOICES = Object.freeze({
   offroadHillPart: [['whole', 'Up and down'], ['up', 'Way up'], ['down', 'Way down']],
+  offroadSlot: [['level', 'Stays level'], ['rise', 'Rises along']],
+  offroadOpen: [['open', 'Open'], ['closed', 'Closed']],
+  offroadPrint: [['side', 'On their side'], ['flat', 'Flat']],
+  offroadDetail: [['draft', 'Quick'], ['fine', 'Fine'], ['extra', 'Extra fine']],
   offroadWheels: [['both', 'Both wheels'], ['outer', 'Outside / left'], ['inner', 'Inside / right']],
   offroadRun: [['piece', 'Whole piece'], ['patch', 'A patch']],
   offroadWidth: [['road', 'Whole road'], ['strip', 'Beside the slot']],
@@ -213,7 +234,11 @@ export const offroadSettings = (p: OffroadInput) =>
   Object.fromEntries(OFFROAD_KEYS.map((key) => [key, (p as Partial<OffroadSettings>)[key] ?? OFFROAD_DEFAULTS[key]])) as unknown as OffroadSettings;
 export const hasOffroad = (p: OffroadInput | null | undefined) => ((p as Partial<OffroadSettings>)?.offroadKind ?? 'none') !== 'none';
 /** The road rises with its slot. */
-export const isHill = (p: OffroadInput | null | undefined) => hasOffroad(p) && HILL_TYPES.includes(String((p as Partial<OffroadSettings>).offroadType));
+export const isHill = (p: OffroadInput | null | undefined) => {
+  if (!hasOffroad(p)) return false;
+  const { offroadType, offroadSlot } = p as Partial<OffroadSettings>;
+  return HILL_TYPES.includes(String(offroadType)) || (DECK_TYPES.includes(String(offroadType)) && offroadSlot === 'rise');
+};
 /** Loose pads lie on a flat road. */
 export const hasPads = (p: OffroadInput | null | undefined) => hasOffroad(p) && !isHill(p);
 export const hasHoles = (p: OffroadInput | null | undefined) => {
