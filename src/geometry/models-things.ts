@@ -45,7 +45,7 @@ const reach = (on: (d: number) => boolean, far: number, least: number) => {
 /** A thing by itself, round its middle: hx and hy are as far as it can reach. */
 function around(spec: ModelSpec, x1: number, wide: number, raw: Raw, floorOf: number = earth): ModelShape {
   // The rays end on an oval that has the corners of a box inside it.
-  const y1 = min(wide, -spec.room[0], spec.room[1]), n = 128, hx = x1 * 1.42, hy = y1 * 1.42, far = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = cos(a) * hx, s = sin(a) * hy; return reach((q) => abs(c * q) <= x1 && abs(s * q) <= y1 && raw(c * q, s * q) >= 0, 1, 0.12); });
+  const y1 = min(wide, -spec.room[0], spec.room[1]), n = 128, hx = x1 * 1.42, hy = y1 * 1.42, far = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = cos(a) * hx, s = sin(a) * hy; return reach((q) => abs(c * q) <= x1 && abs(s * q) <= y1 && raw(c * q, s * q) >= 0, 1, 0.035); });
   const outline = far.map((q, i): Vec2 => [cos((i * TAU) / n) * hx * q, sin((i * TAU) / n) * hy * q]);
   const edge = (x: number, y: number) => {
     const t = (((atan2(y / hy, x / hx) / TAU) * n) % n + n) % n, i = floor(t) % n, a = outline[i], b = outline[(i + 1) % n];
@@ -144,7 +144,7 @@ const split: InsertModel = {
   id: 'splitlog', name: 'Split firewood', group: 'Wood', across: true, long: 27,
   shape: (spec) => {
     // Two or three billets: bark on the one side of the ridge, split wood on the other.
-    const t = table(spec), { z, B, E, k, D } = t, [a, b] = spec.room, bits = [0, 1].map((i) => ({ x: (i - 0.5) * 12.4 * z, hw: (6.4 + 1.1 * E(i, 1)) * z, ridge: (E(i, 2) - 0.5) * 5 * z, lean: (E(i, 3) - 0.5) * 0.12, high: B * (0.86 + 0.14 * E(i, 4)), flip: i ? -1 : 1, lo: a + 0.8 + 2.4 * E(i, 5), hi: b - 0.8 - 2.4 * E(i, 6) }));
+    const t = table(spec), { z, B, E, k, D } = t, [a, b] = spec.room, bits = [0, 1].map((i) => ({ x: (i - 0.5) * 12.4 * z, hw: (6.4 + 1.1 * E(i, 1)) * z, ridge: (E(i, 2) - 0.5) * 5 * z, lean: (E(i, 3) - 0.5) * 0.12, high: B * (0.86 + 0.14 * E(i, 4)), flip: i ? 1 : -1, lo: a - 0.5 + 0.9 * E(i, 5), hi: b + 0.5 - 0.9 * E(i, 6) }));
     return through(spec, 15 * z, (x, y) => {
       let best = -1, made = 0;
       bits.forEach((q, i) => {
@@ -509,7 +509,7 @@ const skull: InsertModel = {
 const ribs: InsertModel = {
   id: 'ribs', name: 'Ribs and spine', group: 'Raid', long: 40,
   shape: (spec) => {
-    const t = table(spec, 29), { z, B, D, E, k } = t, list: Thing[] = [], skin = boneSkin(t), way = E(1) < 0.5 ? -1 : 1, n = 6, bow = (E(2) - 0.5) * 3 * z, at = (i: number): Vec2 => [way * (i - (n - 1) / 2) * 5.6 * z - way * 3 * z, bow * sin(i * 0.7)];
+    const t = table(spec, 32), { z, B, D, E, k } = t, list: Thing[] = [], skin = boneSkin(t), way = E(1) < 0.5 ? -1 : 1, n = 6, bow = (E(2) - 0.5) * 3 * z, at = (i: number): Vec2 => [way * (i - (n - 1) / 2) * 5.6 * z - way * 3 * z, bow * sin(i * 0.7)];
     for (let i = 0; i < n; i++) {
       const [x, y] = at(i), w = 1.25 * z;
       list.push(t.lay(x, y, 0, 3.2 * w, (px, py) => {
@@ -526,14 +526,14 @@ const ribs: InsertModel = {
         list.push(...rod(t, Array.from({ length: 8 }, (_, q): Knot => { const f = (q / 7) * snapped, r = 1.35 * z * (1.05 - 0.35 * f); return [x + way * 7.5 * z * f * f + way * f * 2.4 * z, y + side * (1.6 * z + long * sin(f * 1.35)), B * (0.62 + 0.3 * sin(PI * min(1, 0.1 + 0.7 * f)) - 0.45 * max(0, f - 0.6) ** 1.2) - r, r]; }), skin));
       }
     }
-    return around(spec, 22 * z, 14.6 * z, heapOf(list), THING_STUFF.sand);
+    return around(spec, 22 * z, 16 * z, heapOf(list), THING_STUFF.sand);
   },
 };
 const femur: InsertModel = {
   id: 'bone', name: 'Big bone', group: 'Raid', long: 24,
   shape: (spec) => {
-    const t = table(spec, 27), { z, B, E } = t, turn = PI / 2 + (E(1) - 0.5) * 1.1, raw = heapOf(longBone({ ...t, B: max(B, 0.1) }, 0, 0, turn, 25.5 * z, 2.5 * z, 0.04 + 0.03 * E(2)));
-    return around(spec, 12.5 * z, 14.6 * z, raw, THING_STUFF.sand);
+    const t = table(spec, 32), { z, B, E } = t, turn = PI / 2 + (E(1) - 0.5) * 1.1, raw = heapOf(longBone({ ...t, B: max(B, 0.1) }, 0, 0, turn, 25.5 * z, 2.5 * z, 0.04 + 0.03 * E(2)));
+    return around(spec, 14 * z, 16 * z, raw, THING_STUFF.sand);
   },
 };
 const rim: InsertModel = {
