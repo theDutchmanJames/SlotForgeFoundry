@@ -25,6 +25,7 @@ import {
   stepRail,
   stepSummary,
   stepValues,
+  syncOffroadControls,
 } from './new-pack-steps.ts';
 import type { FieldOptions } from './ui.ts';
 import type { LibraryProfile, LibraryTrack } from './library-profile.ts';
@@ -79,6 +80,7 @@ const PANEL_STEPS: Record<string, { title: string; icon: string; steps: string[]
   profile: { title: 'Cross-section', icon: 'layers', steps: ['road', 'slot'] },
   borders: { title: 'Borders', icon: 'move', steps: ['borders'], note: 'For the straights and corners. A special piece keeps its own borders.' },
   markings: { title: 'Markings', icon: 'markings', steps: ['lines', 'surface'] },
+  offroad: { title: 'Off-road', icon: 'sweep', steps: ['offroad'], note: 'For the straights and corners. A hill is for the straights only.' },
   trackside: { title: 'Trackside', icon: 'trackside', steps: ['trackside'] },
   joints: { title: 'Joints', icon: 'join', steps: ['connections'] },
   print: { title: 'Print', icon: 'plate', steps: ['segments'] },
@@ -100,8 +102,8 @@ interface Backup {
 }
 /** A part of the pack rules, the store call that gives it to every piece, and its name in notes. */
 type PackSetter = [
-  'borders' | 'markings' | 'texture' | 'trackside',
-  'setBorders' | 'setMarkings' | 'setTexture' | 'setTrackside',
+  'borders' | 'markings' | 'texture' | 'offroad' | 'trackside',
+  'setBorders' | 'setMarkings' | 'setTexture' | 'setOffroad' | 'setTrackside',
   string,
 ];
 /** The store calls of PackSetter, as one. */
@@ -432,6 +434,7 @@ export async function showTrackLibrary({
     ['borders', 'setBorders', 'the borders'],
     ['markings', 'setMarkings', 'the lines and kerbs'],
     ['texture', 'setTexture', 'the road surface'],
+    ['offroad', 'setOffroad', 'the off-road surface'],
     ['trackside', 'setTrackside', 'the trackside accessories'],
   ];
   async function commitNew() {
@@ -842,6 +845,11 @@ export async function showTrackLibrary({
   }
   dialog.addEventListener('input', syncTexture);
   dialog.addEventListener('change', syncTexture);
+  // And its off-road form, where another surface brings its own heights.
+  dialog.addEventListener('change', (e) => {
+    const control = e.target as HTMLInputElement, form = control.closest?.<HTMLFormElement>('[data-lib-offroad]');
+    if (form) syncOffroadControls(form, control.name === 'offroadSurface');
+  });
   // A step the user changed sets the pack; a step left alone keeps what
   // the pack starts with.
   const markStep = (e: Event) => {

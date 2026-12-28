@@ -8,7 +8,9 @@ import { openTrackLibrary } from './library-store.ts';
 import { trackWithProfile } from './library-profile.ts';
 import { trackThumbnail } from './library-view.ts';
 import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
-import { barriersTab, bordersTab, btn, choose, heightTab, hint, liftShown, linesTab, num, sect, surfaceTab, TABS } from './planner-panel.ts';
+import { offroadSettings, type OffroadSettings } from './geometry/offroad.ts';
+import { carriesOffroad } from './offroad-list.ts';
+import { barriersTab, bordersTab, btn, choose, heightTab, hint, liftShown, linesTab, num, offroadTab, readOffroad, sect, surfaceTab, TABS } from './planner-panel.ts';
 import type { Shown, Tab } from './planner-panel.ts';
 import type { DraftMarks } from './planner-view.ts';
 import { marksSvg, roadEdges } from './planner-sides.ts';
@@ -336,9 +338,10 @@ const TAB_FIELDS: Partial<Record<Tab, RegExp>> = {
   barriers: /^(left|right)[A-Z]/,
   lines: /^(line|kerb)[A-Z]/,
   surface: /^tex/,
+  offroad: /^off[A-Z]/,
   over: /^over/,
 };
-const APPLY_KEYS: Record<Tab, string> = { section: 'turnout-mode', height: 'elevate', borders: 'borders', barriers: 'barriers', lines: 'markings', surface: 'texture', over: 'over-one' };
+const APPLY_KEYS: Record<Tab, string> = { section: 'turnout-mode', height: 'elevate', borders: 'borders', barriers: 'barriers', lines: 'markings', surface: 'texture', offroad: 'offroad', over: 'over-one' };
 const fixed = (n: number) => Number(n.toFixed(2));
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const turned = (side: RoadSide): RoadSide => (side === 'left' ? 'right' : 'left');
@@ -785,6 +788,26 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       (entry) => takesRoadTexture(entry.track.params),
       'surface',
     );
+  // The off-road surface of the selected sections. A section keeps the rest of
+  // its own settings; a piece that cannot carry the surface stays as it is.
+  // A way up seen along the track is a way down on a piece laid the other way.
+  const offroadFor = (s: OffroadSettings, { way }: Lie): OffroadSettings =>
+    way < 0 && s.offroadHillPart !== 'whole' ? { ...s, offroadHillPart: s.offroadHillPart === 'up' ? 'down' : 'up' } : s;
+  const setOffroad = async (read: (now: OffroadSettings) => OffroadSettings) => {
+    const shownAt = sample((entry) => carriesOffroad(entry.track.params, {}))!,
+      wanted = read(offroadFor(offroadSettings(recipe(shownAt).track.params), lieOf(shownAt)));
+    if (!chosenThat((entry) => carriesOffroad(entry.track.params, wanted)))
+      throw Error('The road can only rise on a straight. Choose a straight on the map, or another surface.');
+    await changeSections(
+      (params, lie) => Object.assign(params, offroadFor(read(offroadFor(offroadSettings(params), lie)), lie)),
+      (entry, lie) => {
+        const now = offroadSettings(entry.track.params);
+        return JSON.stringify(offroadFor(read(offroadFor(now, lie)), lie)) === JSON.stringify(now);
+      },
+      (entry) => carriesOffroad(entry.track.params, wanted),
+      'offroad',
+    );
+  };
   // The borders of the panel: those of the selected section, or the ones
   // last applied when it has none.
   let lastBorders: BorderWish | null = null;
@@ -2302,7 +2325,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         )
       : '';
     const quantities = tally(layout, defs),
-      count = quantities.reduce((sum, g) => sum + g.count, blocks.length);
+      count = quantities.reduce((sum, g) => sum + g.count * (g.quantity ?? 1), blocks.length);
     const grouped = new Map<string, number>();
     for (const g of quantities) {
       const label =
@@ -2315,7 +2338,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
                 ? ' · ' + (turnoutChoice(layout.sources[g.source].track.params).side === 'left' ? 'L' : 'R')
                 : '')
           : g.name.replace(/\s+\d+$/, '');
-      grouped.set(label, (grouped.get(label) ?? 0) + g.count);
+      grouped.set(label, (grouped.get(label) ?? 0) + g.count * (g.quantity ?? 1));
     }
     // A building is counted as its parts, whole: export cuts them to fit the plate.
     let homeCount = 0;
@@ -2579,6 +2602,12 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const at = sample((entry) => takesRoadTexture(entry.track.params));
       return at ? { html: surfaceTab(textureSettings(recipe(at).track.params), shown) } : none('This piece keeps a smooth road. Straights and corners take cobbles.');
     }
+    if (tab === 'offroad') {
+      const at = sample((entry) => carriesOffroad(entry.track.params, {}));
+      return at
+        ? { html: offroadTab(offroadFor(offroadSettings(recipe(at).track.params), lieOf(at)), shown) }
+        : none('This piece keeps a plain road. Straights and corners take an off-road surface, but not a sloped piece or a starting grid.');
+    }
     const at = sample(notTurnout);
     if (!at) return none('A turnout takes no borders, barriers, lines or kerbs.');
     const p = recipe(at).track.params;
@@ -2769,7 +2798,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       marked = new Set();
       forget();
       choice = { selected: selected()?.id ?? layout.nodes.at(-1)!.id, picked: true, end: choice.end };
-      scope = everything || ['borders', 'barriers', 'lines', 'surface'].includes(next) ? 'all' : 'one';
+      scope = everything || ['borders', 'barriers', 'lines', 'surface', 'offroad'].includes(next) ? 'all' : 'one';
     }
     tab = next;
     applied = '';
@@ -3315,6 +3344,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           role: g.role,
           mirror: g.mirror,
           count: g.count,
+          together: g.quantity,
           bytes: data[i],
         }),
       );
@@ -3880,6 +3910,12 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         textureDepth: field('texDepth').valueAsNumber,
         textureFit: field('texFit').value,
       });
+      message('');
+      return;
+    }
+    if (key === 'offroad') {
+      message('Laying the off-road surface…');
+      await setOffroad((now) => readOffroad(now, field));
       message('');
       return;
     }

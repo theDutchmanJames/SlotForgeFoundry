@@ -5,6 +5,9 @@ import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
 import { MARKING_KEYS } from './markings-controls.ts';
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { hasSlope, slopeEndRates } from './geometry/slope.ts';
+import { hillAt } from './geometry/offroad-hill.ts';
+import { hasPads, isHill, OFFROAD_KEYS, offroadSettings, validateOffroad } from './geometry/offroad.ts';
+import { isOffroadHardware, offroadPartKind, printQuantity } from './offroad-list.ts';
 import type { TrackParams } from './track.ts';
 import type { ViewPart } from './viewport.ts';
 import type { LayoutBuilding } from './planner-buildings.ts';
@@ -92,6 +95,8 @@ export interface SourceMesh extends ViewPart {
   outline?: Ring[] | null;
   fabricationKey?: string;
   tint?: unknown;
+  /** How many to print; one when left out. */
+  quantity?: number;
 }
 /** A piece recipe ready to place: its settings, sections and parts. */
 export interface PieceDef {
@@ -131,7 +136,8 @@ export interface Placed {
 export type Barrier = Record<string, unknown>;
 
 // The settings a layout can give a section of its own: its barriers, its
-// lines and kerbs, and its road surface. Null for a setting of the piece.
+// lines and kerbs, its road surface and its off-road surface. Null for a
+// setting of the piece.
 export const layoutPart = (key: string) =>
   key.startsWith('trackside')
     ? 'barriers'
@@ -139,7 +145,9 @@ export const layoutPart = (key: string) =>
       ? 'lines'
       : TEXTURE_KEYS.includes(key as (typeof TEXTURE_KEYS)[number])
         ? 'surface'
-        : null;
+        : key.startsWith('offroad')
+          ? 'offroad'
+          : null;
 import { hasSlotPosition, slotDistances, slotVaries } from './slot-position.ts';
 import { screwFamilyDifference } from './geometry/screw-clip.ts';
 import { validateBuildings } from './planner-buildings.ts';
@@ -666,7 +674,9 @@ function continueClimb(layout: Layout, defs: Defs, target: End, nodes: LayoutNod
     lift = node.h[incoming.i];
   // The climb at the end that is joined: the tilt of a ramp, or the angle a
   // sloped piece reaches at that end.
-  const sloped = hasSlope(before.track.params);
+  // Hills start and end level: what follows one lies flat, at its height.
+  const sloped = hasSlope(before.track.params),
+    stands = sloped || isHill(before.track.params);
   const along = sloped
     ? slopeEndRates(before.track.params)[target.i] ?? 0
     : canRamp(previous, before)
@@ -690,8 +700,8 @@ function continueClimb(layout: Layout, defs: Defs, target: End, nodes: LayoutNod
   }
   for (const n of nodes)
     if (Math.max(...n.h) > 0) {
-      // A sloped piece stands on the table without supports; the ramp behind it needs one.
-      n.supports = sloped ? Math.max(1, previous.supports) : previous.supports;
+      // A sloped piece or a hill stands on the table without supports; the ramp behind it needs one.
+      n.supports = stands ? Math.max(1, previous.supports) : previous.supports;
       n.supportStyle = supportStyleOf(previous);
       if (previous.peg) n.peg = [...previous.peg];
     }
@@ -995,8 +1005,9 @@ export function canRamp(node: Pick<LayoutNode, 'index'>, def: PieceDef) {
   if (
     s.ports.length !== 2 ||
     def.track.params.special ||
-    // A sloped piece has its own curve in height: it is not tilted as well.
+    // A sloped piece and a hill have their own curve in height: they are not tilted as well.
     hasSlope(def.track.params) ||
+    isHill(def.track.params) ||
     def.track.plan?.flatCrossing
   )
     return false;
@@ -1120,7 +1131,9 @@ export function surfaces(layout: Pick<Layout, 'nodes'>, defs: Defs) {
   return layout.nodes.map((n) => {
     const def = defs.get(n.source)!,
       s = def.sections[n.index];
-    const polys = s.parts.flatMap((id) =>
+    // What lies on the road takes no room beside it: only the side pieces do.
+    const beside = (part: SourceMesh) => part.role !== 'offroad' || offroadPartKind(part) === 'bank';
+    const polys = s.parts.filter((id) => beside(sourcePartMap(def).get(id)!)).flatMap((id) =>
       (sourcePartMap(def).get(id)!.outline || []).map((loop) =>
         loop.map((p) => xyOf(n.pose, p)),
       ),
@@ -1155,6 +1168,14 @@ function heightAt(row: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
       base.slope * ((q[0] - o[0]) * Math.cos(d) + (q[1] - o[1]) * Math.sin(d));
   }
   return z;
+}
+// How far a hill or a loose surface comes above the road at a place on it.
+function offroadRise({ n, def }: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
+  const p = def.track.params;
+  if (!isHill(p)) return hasPads(p) ? offroadSettings(p).offroadHeight : 0;
+  const [a, b] = def.sections[n.index].ports.map((port) => xyOf(n.pose, port.xy)),
+    length = distance(a, b);
+  return hillAt(p, length, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / length);
 }
 /** How high the top of the road is above the table at a place on it. */
 export const roadTopAt = (row: Pick<Row, 'n' | 'def'>, at: readonly number[]) => heightAt(row, at) + row.def.track.params.height;
@@ -1210,6 +1231,7 @@ export function crossings(rows: Row[], memo?: Map<string, Crossing | null>) {
             (q) =>
               heightAt(upper, q) -
               heightAt(lower, q) -
+              offroadRise(lower, q) -
               lower.def.track.params.height +
               upper.def.track.params.height *
                 (1 - Math.hypot(1, pitch(upper.n, upper.def).slope)),
@@ -1259,7 +1281,7 @@ function issuesHardwareAt(layout: Layout, defs: Defs, end: End) {
   return Object.values(defs.get(node.source)!.sections[node.index].hardwareEnds).includes(end.i);
 }
 export function tally(layout: Layout, defs: Defs) {
-  const groups = new Map<string, { source: string; id: string; mirror: boolean; pose: ReturnType<typeof pitch>; role: string; name: string; count: number }>(),
+  const groups = new Map<string, { source: string; id: string; mirror: boolean; pose: ReturnType<typeof pitch>; role: string; name: string; count: number; quantity?: number }>(),
     { joints } = endsOf(layout, defs);
   for (const n of layout.nodes) {
     const def = defs.get(n.source)!,
@@ -1276,7 +1298,7 @@ export function tally(layout: Layout, defs: Defs) {
         if (!leaves && mate.out && issuesHardwareAt(layout, defs, mate)) continue;
       }
       const part = sourcePartMap(def).get(id)!;
-      const loose = ['clip', 'retainer'].includes(part.role);
+      const loose = ['clip', 'retainer'].includes(part.role) || isOffroadHardware(part);
       const mirror = !loose && n.pose.flip,
         variant =
           !loose && pose.slope ? [pose.start, pose.slope].join('/') : '';
@@ -1295,6 +1317,8 @@ export function tally(layout: Layout, defs: Defs) {
           role: part.role,
           name: part.name,
           count: 0,
+          // Pins and caps: one print holds this many.
+          ...(printQuantity(part) > 1 && { quantity: printQuantity(part) }),
         });
       groups.get(key)!.count++;
     }
@@ -1309,7 +1333,7 @@ export function totalLength(layout: Pick<Layout, 'nodes'>, defs: Defs) {
   );
 }
 // any: a layout file's contents, checked here.
-const OWN_PARTS = ['barriers', 'lines', 'surface'];
+const OWN_PARTS = ['barriers', 'lines', 'surface', 'offroad'];
 export function validateLayout(data: any): Layout {
   if (
     data?.format !== 'slotforge-layout' ||
@@ -1329,6 +1353,7 @@ export function validateLayout(data: any): Layout {
     if (!/^s\d+$/.test(id) || typeof d?.name !== 'string' || !d.track?.params)
       throw Error('Invalid layout piece recipe.');
     else {
+      if (OFFROAD_KEYS.some((key) => d.track.params[key] !== undefined)) validateOffroad(d.track.params);
       // What the layout set itself, and the pack piece a copy was made from.
       const word = (v: unknown) => typeof v === 'string' && v.length <= 200;
       if (d.own !== undefined && !(Array.isArray(d.own) && d.own.every((w: unknown) => OWN_PARTS.includes(w as string)))) throw Error('Invalid layout piece recipe.');

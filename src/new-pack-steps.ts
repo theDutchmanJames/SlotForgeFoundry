@@ -10,11 +10,13 @@ import { braidStyleChoices } from './connection-controls.ts';
 import { markingControls, markingsOf, readMarkingFields } from './markings-controls.ts';
 import { readTextureFields, textureFields } from './texture-controls.ts';
 import { readTracksideFields, tracksideControls } from './trackside-controls.ts';
+import { isHill, hasOffroad, OFFROAD_CHOICES, offroadSettings } from './geometry/offroad.ts';
+import { OFFROAD_SURFACES, offroadLimits, offroadSurface, offroadSurfaceName, withOffroadSurface } from './offroad-list.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
-import { BORDER_DEFAULTS, packSectionFrom, validatePackBorders } from './track-pack-rules.ts';
+import { BORDER_DEFAULTS, packSectionFrom, validatePackBorders, validatePackOffroad } from './track-pack-rules.ts';
 import type { TrackParams } from './track.ts';
 import type { LibraryProfile, LibraryTrack } from './library-profile.ts';
-import type { PackBorders, PackRuleExtras } from './track-pack-rules.ts';
+import type { PackBorders, PackOffroad, PackRuleExtras } from './track-pack-rules.ts';
 
 /** A step of a new pack, or of Pack rules. */
 export interface PackStep {
@@ -90,6 +92,14 @@ export const NEW_PACK_STEPS: readonly PackStep[] = Object.freeze([
     title: 'Road surface',
     subtitle: 'A texture cut into the road',
     hint: 'A pattern such as cobbles, bricks or boards cut into the road of the straights and corners. Special pieces keep a plain road.',
+  },
+  {
+    key: 'offroad',
+    group: 'Only if you need it',
+    icon: 'sweep',
+    title: 'Off-road',
+    subtitle: 'Dunes, rocks, mud and hills',
+    hint: 'Loose surfaces to drive over, beside the slot of the straights and corners, or a hill in every straight. Special pieces, sloped pieces and starting grids keep a flat road, and so do corners when the straights are hills.',
   },
   {
     key: 'trackside',
@@ -172,6 +182,11 @@ export function stepSummary(key: string, form: HTMLFormElement) {
     }
     case 'surface':
       return value('roadTexture') === 'none' ? 'Plain road' : text('roadTexture') + ' · ' + text('textureSize');
+    case 'offroad': {
+      const surface = value('offroadSurface');
+      if (surface === 'none') return 'None';
+      return offroadSurfaceName(surface) + ' · ' + value(risesWith(surface) ? 'offroadHill' : 'offroadHeight') + ' mm';
+    }
     case 'trackside':
       return value('tracksideSide') === 'none' ? 'None' : SIDES[value('tracksideSide')] + ' · ' + text('tracksideShape').toLowerCase();
     case 'segments':
@@ -321,6 +336,55 @@ export function readBorderFields(form: HTMLFormElement) {
   });
 }
 
+// ---- The off-road surface of a pack ----
+const risesWith = (surface: string) => {
+  const [offroadKind, offroadType] = surface.split('/');
+  return isHill({ offroadKind, offroadType });
+};
+const group = (name: string, shown: boolean, body: string) =>
+  '<fieldset class="border-apex-fields" ' + name + (shown ? '>' : ' hidden>') + body + '</fieldset>';
+/** The main settings of the surface; the finer ones come from a piece, by Apply to the pack rules. */
+export function offroadControls(p: Partial<PackOffroad>) {
+  const s = offroadSettings(p),
+    surface = offroadSurface(s),
+    hill = isHill(s);
+  return details(
+    'Off-road surface',
+    choice('offroadSurface', 'What it is', surface, OFFROAD_SURFACES) +
+      group('data-offroad-pads', hasOffroad(s) && !hill,
+        field('offroadHeight', 'Height above the road', s.offroadHeight, 'mm', offroadLimits('offroadHeight')) +
+          choice('offroadHold', 'Held by', s.offroadHold, OFFROAD_CHOICES.offroadHold)) +
+      group('data-offroad-hill', hill,
+        field('offroadHill', 'How far the road rises', s.offroadHill, 'mm', offroadLimits('offroadHill'))) +
+      '<p class="hint">For everything else, set up one piece in Track Set and give its off-road surface to the pack rules.</p>',
+    true,
+  );
+}
+/** Shows the settings of the chosen surface. Another surface starts from its own heights. */
+export function syncOffroadControls(form: HTMLFormElement, chosen = false) {
+  const e = form.elements as HTMLFormControlsCollection & Record<string, HTMLInputElement>;
+  if (!e.offroadSurface) return;
+  const surface = e.offroadSurface.value,
+    hill = risesWith(surface);
+  if (chosen && surface !== 'none') {
+    const start = withOffroadSurface({}, surface);
+    e.offroadHeight.value = String(start.offroadHeight);
+    e.offroadHill.value = String(start.offroadHill);
+  }
+  form.querySelector<HTMLElement>('[data-offroad-pads]')!.hidden = surface === 'none' || hill;
+  form.querySelector<HTMLElement>('[data-offroad-hill]')!.hidden = !hill;
+}
+/** The off-road surface as the form has it, over the settings the pack had. */
+export function readOffroadFields(form: HTMLFormElement, previous: Partial<PackOffroad>) {
+  const e = form.elements as HTMLFormControlsCollection & Record<string, HTMLInputElement>;
+  return validatePackOffroad({
+    ...withOffroadSurface(previous, e.offroadSurface.value),
+    offroadHeight: e.offroadHeight.valueAsNumber,
+    offroadHill: e.offroadHill.valueAsNumber,
+    offroadHold: e.offroadHold.value,
+  });
+}
+
 /**
  * The starting values of the optional steps: the pack chosen under Start
  * with, its rules, and one of its pieces for what the rules leave out.
@@ -340,6 +404,7 @@ export function stepValues(
     borders: rules.borders ?? bordersOf(sample('curve')),
     markings: rules.markings ?? markingsOf(params as Partial<TrackParams>),
     texture: rules.texture ?? {},
+    offroad: rules.offroad ?? {},
     trackside: { ...TRACKSIDE_DEFAULTS, ...rules.trackside },
   };
 }
@@ -357,9 +422,10 @@ export function optionalStepForms(values: StepValues) {
     borders: borderControls(values.borders),
     lines: folders('lines', values.profile) + markingControls(values.markings, { folders: true }),
     surface: details('Road surface texture', textureFields(values.texture), true),
+    offroad: offroadControls(values.offroad),
     trackside: tracksideControls(values.trackside),
   };
-  const data: Record<string, string> = { surface: ' data-lib-texture', trackside: ' data-lib-trackside' };
+  const data: Record<string, string> = { surface: ' data-lib-texture', offroad: ' data-lib-offroad', trackside: ' data-lib-trackside' };
   return NEW_PACK_STEPS.filter((s) => body[s.key])
     .map(
       (s) =>
@@ -386,6 +452,7 @@ export function readOptionalSteps(
     ...(changed.has('borders') && { borders: readBorderFields(form('borders')) }),
     ...(changed.has('lines') && { markings: readMarkingFields(form('lines'), values.markings) }),
     ...(changed.has('surface') && { texture: readTextureFields(form('surface')) }),
+    ...(changed.has('offroad') && { offroad: readOffroadFields(form('offroad'), values.offroad) }),
     ...(changed.has('trackside') && { trackside: readTracksideFields(form('trackside'), values.trackside) }),
   };
 }

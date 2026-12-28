@@ -52,7 +52,8 @@ import { activeOps,
 } from './project.ts';
 import { parseDrawing } from './imports.ts';
 import { inspectFlatImport } from './drawings/flat-import.ts';
-import { packKit, packBarrierSTLs, packBorderSTLs, packSupportSTLs, printableSTL } from './kit.ts';
+import { isOffroadHardware } from './offroad-list.ts';
+import { packKit, packBarrierSTLs, packBorderSTLs, packOffroadSTLs, packSupportSTLs, printableSTL } from './kit.ts';
 import { packFitSamples } from './fit-samples.ts';
 import { keeperToolSTL } from './keeper-tool-stl.ts';
 import { footprintHull } from './geometry/plate.ts';
@@ -108,6 +109,8 @@ export interface EnginePart {
   kerbMarkings?: unknown;
   footprintXY?: Vec2[];
   printContours?: unknown;
+  /** How many to print; one when left out. */
+  quantity?: number;
 }
 /** A part as describeParts() reads it. */
 type DescribablePart = Partial<EnginePart> & { solid: Manifold };
@@ -798,6 +801,7 @@ export function createEngine(wasm: Wasm) {
         kerbMarkings: part.kerbMarkings,
         footprintXY: footprint,
         printContours: part.printContours,
+        quantity: part.quantity,
         positions,
         indices: new Uint32Array(mesh.triVerts),
         bounds,
@@ -971,7 +975,8 @@ export function createEngine(wasm: Wasm) {
       }
     }
     const included = parts.filter(
-      (p) => mode !== 'base' || p.role !== 'addition',
+      // Loose pins and caps have no place on the piece: they only print.
+      (p) => (mode !== 'base' || p.role !== 'addition') && !isOffroadHardware(p),
     );
     if (!included.length)
       throw Error('Create or add a solid before exporting an STL.');
@@ -1262,6 +1267,8 @@ export function createEngine(wasm: Wasm) {
       packBorderSTLs(state?.parts ?? [], encodeSTL, state?.project!), // no parts throws first
     barrierSTLs: () =>
       packBarrierSTLs(state?.parts ?? [], encodeSTL, state?.project!),
+    offroadSTLs: () =>
+      packOffroadSTLs(state?.parts ?? [], encodeSTL, state?.project!),
     supportSTLs: () =>
       packSupportSTLs(state?.parts ?? [], encodeSTL, state?.project!),
     testJoint: ({ params, which }: Posted) => {
