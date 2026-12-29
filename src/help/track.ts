@@ -149,11 +149,12 @@ export default [
     id: 'offroad',
     title: 'Off-road',
     note: 'Dunes, rocks, snow, mud, crossings and obstacles on a piece of track, and what your car can manage.',
-    words: 'rally raid desert dunes sand rocks mud snow ice logs bridge water hill bump pins test strip obstacle insert boulder tyre stage puddle resin',
+    words: 'rally raid desert dunes big rise hill sand rocks mud snow ice logs bridge water hill bump pins test strip obstacle insert boulder tyre stage puddle resin',
     tools: ['track/offroad'],
     related: ['trackside', 'track-print'],
     body: `<ul class="help-list">
       <li>Choose a surface, then its kind. It comes with settings that suit it; change what you like.</li>
+      <li>Any natural ground can have <b>One big rise</b> under it: a low hump, then one high top. Set the <b>Place of the top</b>, the hump and the ridges. The rise stays when you choose another ground.</li>
       <li>A surface is made of loose parts beside the slot. <b>Loose pins</b> hold them in holes in the road, or you glue or tape them. <b>One with the track</b> makes road and surface a single part, which is sturdier than a thin plate.</li>
       <li>On a <b>Rolling road</b>, a <b>Stone bridge</b> or a <b>Rally crest</b> the road itself rises. On a <b>Log deck</b> or <b>Plank bridge</b> you choose: <b>Stays level</b> or <b>Rises along</b>.</li>
       <li>Under <b>Twin logs</b> the slot stays level. The wheels go down the bank and over the logs, and the guide arm follows the slot.</li>

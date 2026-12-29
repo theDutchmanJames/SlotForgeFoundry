@@ -20,7 +20,7 @@ test('every setting can be reached, and every field is in the form once', () => 
   const seen = new Set<Key>();
   for (const [k, t] of kinds)
     for (const at of [straight, curve])
-      for (const extra of [{}, { offroadRun: 'patch' }, { offroadWidth: 'strip' }, { offroadStart: 'out' }, { offroadBanks: 'both' }, { offroadHoles: 'grid' }] as Partial<OffroadSettings>[])
+      for (const extra of [{}, { offroadRun: 'patch' }, { offroadWidth: 'strip' }, { offroadStart: 'out' }, { offroadBanks: 'both' }, { offroadHoles: 'grid' }, { offroadForm: 'rise' }] as Partial<OffroadSettings>[])
         for (const key of offroadShown({ ...offroadStart(k, t), ...extra }, at)) seen.add(key);
   assert.deepEqual([...OFFROAD_KEYS].filter((key) => !seen.has(key)), []);
   const html = offroadControls(piece({ offroadKind: 'dunes', offroadType: 'flow' }));
@@ -31,7 +31,7 @@ test('every setting can be reached, and every field is in the form once', () => 
 });
 
 test('a setting of the ground shows when it changes the ground, and only then', () => {
-  const change: Partial<Record<Key, unknown>> = { offroadWave: 61, offroadGap: 90, offroadSize: 23, offroadCount: 6, offroadSpacing: 27, offroadStagger: true, offroadRough: 90, offroadDiff: 90, offroadFall: 70, offroadBetween: 40, offroadBend: 60, offroadSeed: 99, offroadTrack: 34, offroadHeight: 9, offroadSlotSlope: 12, offroadFree: 4, offroadWheels: 'outer', offroadLanes: '1', offroadWidth: 'strip', offroadRun: 'patch', offroadJoin: 90, offroadStart: 'out', offroadRim: 'wall', offroadRimWidth: 30, offroadOut: 60, offroadStrip: 9, offroadLength: 120, offroadAt: 80 };
+  const change: Partial<Record<Key, unknown>> = { offroadForm: 'rise', offroadTop: 40, offroadHump: 75, offroadRidges: 3, offroadWave: 61, offroadGap: 90, offroadSize: 23, offroadCount: 6, offroadSpacing: 27, offroadStagger: true, offroadRough: 90, offroadDiff: 90, offroadFall: 70, offroadBetween: 40, offroadBend: 60, offroadSeed: 99, offroadTrack: 34, offroadHeight: 9, offroadSlotSlope: 12, offroadFree: 4, offroadWheels: 'outer', offroadLanes: '1', offroadWidth: 'strip', offroadRun: 'patch', offroadJoin: 90, offroadStart: 'out', offroadRim: 'wall', offroadRimWidth: 30, offroadOut: 60, offroadStrip: 9, offroadLength: 120, offroadAt: 80 };
   /** The ground as a row of numbers, made as far as it is read. */
   function* measured(o: OffroadSettings, at: OffroadSite) {
     yield* offroadSpan(o, at.length);
@@ -48,7 +48,7 @@ test('a setting of the ground shows when it changes the ground, and only then', 
     for (const [k, t] of kinds) {
       if (HILL_TYPES.includes(t) || k === 'mix') continue; // the hill's own shape is made in offroad-hill.ts
       const at: OffroadSite = { length: 200, half: 70, radius, lanes: () => [-32.5, 32.5], gutter: 6.5 };
-      for (const more of [{}, { offroadRun: 'patch', offroadLength: 90 }, { offroadWidth: 'strip' }, { offroadEnd: 'out' }] as Partial<OffroadSettings>[]) {
+      for (const more of [{}, { offroadRun: 'patch', offroadLength: 90 }, { offroadWidth: 'strip' }, { offroadEnd: 'out' }, { offroadForm: 'rise', offroadHeight: 16 }] as Partial<OffroadSettings>[]) {
         const o = { ...offroadStart(k, t), ...more }, shown = offroadShown(o, radius ? curve : straight), before = [...measured(o, at)];
         for (const [key, value] of Object.entries(change) as [Key, unknown][]) {
           if (o[key] === value) continue;
@@ -159,4 +159,16 @@ test('the corners of a surface take the colour of what lies there; a hill colour
   const up = offroadCorners(hill as never, road, 0x3d424a)!;
   assert.equal(up.split!.length, 18);
   assert.ok(up.colours[0] > up.colours[9] * 2, 'the top is sand, the underside the road');
+});
+
+test('one big rise: it stays under another ground, and starts as high as your car manages', () => {
+  const rise = { ...offroadStart('dunes', 'flow'), offroadForm: 'rise', offroadTop: 45, offroadHump: 60, offroadRidges: 3, offroadDiff: 70, offroadHeight: 17 };
+  const rock = offroadChosen('rocky', 'bed', rise);
+  assert.deepEqual([rock.offroadForm, rock.offroadTop, rock.offroadHump, rock.offroadRidges, rock.offroadDiff, rock.offroadHeight, rock.offroadSize], ['rise', 45, 60, 3, 70, 17, offroadStart('rocky', 'bed').offroadSize]);
+  // What cannot have one starts as always.
+  for (const [k, t] of [['obst', 'logs'], ['cross', 'twin'], ['dunes', 'road'], ['mix', 'mix']]) assert.deepEqual([offroadChosen(k, t, rise).offroadForm, offroadChosen(k, t, rise).offroadHeight], ['waves', offroadStart(k, t).offroadHeight], t);
+  const shown = (o: Partial<OffroadSettings>) => offroadShown({ ...offroadStart('mud', 'mruts'), ...o }, straight);
+  assert.ok(shown({ offroadForm: 'rise' }).has('offroadTop') && !shown({ offroadForm: 'rise' }).has('offroadWave'));
+  assert.ok(!shown({}).has('offroadTop') && shown({}).has('offroadWave'));
+  assert.ok(shown({ offroadHeight: 9 }).has('offroadSlotSlope') && !shown({ offroadHeight: 18 }).has('offroadSlotSlope') && shown({ offroadHeight: 18, offroadPrint: 'flat' }).has('offroadSlotSlope'));
 });

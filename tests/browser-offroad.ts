@@ -57,6 +57,15 @@ try {
   await idle();
   assert.deepEqual([await value('offroadKind'), await value('offroadType')], ['none', 'none']);
   await pick('offroadKind', 'dunes');
+  // One big rise: its own settings show, it starts as high as the car manages, and stays under another ground.
+  await pick('offroadForm', 'rise');
+  assert.ok(await page.locator('[name="offroadTop"]').first().isVisible() && !(await page.locator('[name="offroadWave"]').first().isVisible()));
+  const risen = Number(await value('offroadHeight'));
+  assert.ok(risen > 5 && risen < 20, 'starts at ' + risen);
+  await pick('offroadKind', 'rocky');
+  assert.equal(await value('offroadForm'), 'rise');
+  await pick('offroadForm', 'waves');
+  await pick('offroadKind', 'dunes');
   // Another shape, one lane, and never none.
   const seed = await value('offroadSeed');
   await page.locator('[data-offroad-act="seed"]').click();

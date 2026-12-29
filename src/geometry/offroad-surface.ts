@@ -3,9 +3,10 @@
 // Everything is drawn from noise with the shape number of the piece, so the
 // same settings always give the same ground.
 import { insertsGround } from './offroad-inserts.ts';
-import { DECK_TYPES, isFused, isHill, isMix, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { DECK_TYPES, isFused, isHill, isMix, OFFROAD_START, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { gullyOf, inSeat, logHeight, logLines, logStuff, LOG_PROUD } from './offroad-logs.ts';
 import { groundShapes } from './offroad-ground-shapes.ts';
+import { isRise, ridgesOn, riseAt } from './offroad-rise.ts';
 import { barkAt, barkStuff, isThing, soilRelief, THING_COLOURS, THING_STUFF, thingsGround } from './offroad-things.ts';
 
 /** The road the ground lies on. */
@@ -205,8 +206,11 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     const q = logs ? s : s - middle;
     return { s: q, v, e: site.radius ? q * (1 + v / site.radius) : q, u, turn: strip % 2, right, strip };
   };
-  const body = top - OFFROAD_SKIN, grain = min(body * 0.5, (o.offroadRough / 100) * 1.2), between = o.offroadBetween / 100;
-  const natural = groundShapes(o, near, body, grain, middle), draw = natural ?? ((at: Spot) => shape(o, near, at));
+  const body = top - OFFROAD_SKIN, between = o.offroadBetween / 100;
+  let grain = min(body * 0.5, (o.offroadRough / 100) * 1.2);
+  // On one big rise the ground itself is a skin, as thick as it is by itself on a flat piece.
+  const rise = isRise(o), skin = rise ? min(body * 0.45, o.offroadKind === 'dunes' ? 1.4 : (OFFROAD_START[o.offroadKind].offroadHeight ?? 4) - OFFROAD_SKIN) : body, swell = body - skin;
+  const natural = groundShapes(rise ? { ...o, offroadWave: 110 } : o, near, skin, min(grain, skin * 0.5), middle), draw = natural ?? ((at: Spot) => shape(o, near, at));
   // Its lowest and highest place, so that the height asked for is the height made.
   let lowest = 9, highest = 0.01;
   const drawn: [number, number, Spot, Shape][] = [];
@@ -221,8 +225,16 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
       }
   lowest = min(lowest, highest - 0.05);
   let gain = 1;
-  const finish = (s: number, v: number, at: Spot, [w, relief, stuff]: Shape): [number, number] => {
-    const { u } = at;
+  if (rise) grain = min(grain, skin * 0.5);
+  /** How far the rise lifts the ground there, 0 to 1. */
+  const lifted = (s: number, v: number, at: Spot) => {
+    const slots = order ?? [...site.lanes(s)].sort((a, b) => a - b), edges = [-half, ...slots, half], left = edges[at.strip], wide = edges[at.strip + 1] - left, widest = max(...edges.slice(1).map((x, i) => x - edges[i]));
+    return riseAt(o, (s - from) / run, at.turn, (o.offroadDiff / 100) * (site.radius ? 0.5 : 1), (v - left) / wide, ridgesOn(o.offroadRidges, wide, widest), 0.34 * (noise(s / 85, at.strip * 4.3 + 0.5, o.offroadSeed + 70) - 0.5));
+  };
+  const finish = (s: number, v: number, at: Spot, [w, relief, lies]: Shape): [number, number] => {
+    const { u } = at, lift = rise ? lifted(s, v, at) : 0;
+    // Water does not stay on a slope: a puddle there is wet ground.
+    const stuff = lift * swell > 0.6 && isWater(lies) ? OFFROAD_STUFF.wet + 0.3 : lies;
     const begin = s - from, rest = to - s;
     if (tray) {
       const edge = min(u - clear, half - abs(v), begin, rest);
@@ -230,8 +242,8 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     }
     const outside = at.strip === 0 || at.strip === (order ?? site.lanes(s)).length;
     const across = (between + (1 - between) * ease((u - clear) / 11)) * (outside ? 1 - (o.offroadFall / 100) * ease((u - clear) / 32) : 1);
-    let h = clamp((w - lowest) / (highest - lowest), 0, 1) * (body - grain) * gain * across, fade = 1;
-    const joint = (o.offroadJoin / 100) * body * across;
+    let h = (clamp((w - lowest) / (highest - lowest), 0, 1) * (skin - grain) + lift * swell) * gain * across, fade = 1;
+    const joint = (o.offroadJoin / 100) * skin * across;
     // Along the road: to the height all pieces share at a joint, or down to nothing.
     for (const [d, how] of [[begin, o.offroadStart], [rest, o.offroadEnd]] as const) {
       if (how === 'on' && !patch) h = joint + (h - joint) * ease(d / min(22, run / 4));

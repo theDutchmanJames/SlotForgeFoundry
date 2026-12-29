@@ -117,6 +117,8 @@ Two buttons apply an edit. **Apply to this piece** keeps it on this piece only. 
 
 **Sides and joints.** **Side pieces** run from the road down to the table and hide the edge of the track. They can be left off; the surface then slopes down at the edge. **Runs on** at an end lets the surface go on into the next piece with the same **Height at the joint**; **Fades out** brings it down to the road.
 
+**One big rise.** Under **Shape**, dunes, rock, sand, woodland, paths, snow and mud lie on **Rolling hills** or on **One big rise**: a long way up with a low hump in it, one high top, and down again, as on a dune track for cars with a drop arm. The ground itself lies on it as a skin, so it looks as it does on small hills. Set the **Place of the top**, the **Low hump before it** (0 % for none) and the **Ridges along the piece**; **Left and right differ** puts the tops on both sides of a slot apart, so the car rocks. The rise stays when you choose another ground, and it starts as high as your car manages. Printed on its side it slopes down to the slot; printed flat it keeps its full width and stands steeper beside the slot. Puddles do not lie on the slope.
+
 **Off-road parts on track you already have.** **For other tracks** saves the loose parts without pins or holes, to glue or tape onto any track.
 
 **Off-road for a pack or in a layout.** **Pack rules → Off-road** gives a surface to all straights and corners of a pack; a hill goes into the straights only, lower in short ones. In the **Track Planner**, click a section and choose **Off-road** to change it in that layout only.

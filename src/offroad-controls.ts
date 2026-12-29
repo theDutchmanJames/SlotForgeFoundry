@@ -42,6 +42,7 @@ import {
   type OffroadCar,
   type OffroadTrack,
 } from './offroad-links.ts';
+import { isRise, RISE_KINDS } from './geometry/offroad-rise.ts';
 
 type Key = keyof OffroadSettings;
 type Values = Record<string, unknown>;
@@ -51,7 +52,9 @@ interface Piece { kind?: string; lanes?: number; radius?: number; width?: number
 const pieceNote = ({ kind, lanes, radius, width, borderSide, tracksideSide }: Piece) => JSON.stringify({ kind, lanes, radius, width, borderSide, tracksideSide });
 
 // ---- what shows ----
-const ROLLING = ['dunes', 'rocky', 'sandy', 'wood', 'path', 'snow', 'mud'];
+const ROLLING = RISE_KINDS;
+/** On a big rise the ground starts higher than on small hills, as far as your car manages it. */
+const RISE_HEIGHT = 20;
 const SIZED = ['bridge', 'planks', 'arch', 'twin', 'logs', 'tyres', 'sacks', 'bricks', 'bones', 'dry'];
 const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin', 'ford', 'pool'];
 /** The settings that do something for this surface on this piece. */
@@ -65,7 +68,10 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(pads, 'offroadRun', 'offroadWheels', 'offroadWidth');
   show(mix, 'offroadInserts', 'offroadTrack', 'offroadRough');
   show(hill, 'offroadHill', 'offroadHillPart');
-  show(rolling || type === 'humps', 'offroadWave');
+  const rises = pads && ROLLING.includes(kind), rise = rises && isRise(o);
+  show(rises, 'offroadForm');
+  show(rise, 'offroadTop', 'offroadHump', 'offroadRidges');
+  show((rolling && !rise) || type === 'humps', 'offroadWave');
   show(rolling, 'offroadDiff');
   show(['rocky', 'wood', 'path'].includes(kind) || SIZED.includes(type), 'offroadSize');
   show(kind === 'wood' || logs || type === 'twin', 'offroadCount');
@@ -80,7 +86,10 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(type === 'twin', 'offroadGap');
   show(['ford', 'pool', 'holes', 'mruts'].includes(type), 'offroadWater');
   show(type === 'arch' || type === 'twin' || (deck && piece.kind !== 'curve'), 'offroadRails');
-  show(on && !tray && !mix, 'offroadRough', 'offroadSeed', 'offroadSlotSlope');
+  // A high part that prints on its side needs a longer slope than can be set here, to stand on: see slotTaper.
+  const stands = pads && side && !fused && piece.kind !== 'curve' && o.offroadHeight - 0.8 >= OFFROAD_LIMITS.offroadSlotSlope[1];
+  show(on && !tray && !mix, 'offroadRough', 'offroadSeed');
+  show(on && !tray && !mix && !stands, 'offroadSlotSlope');
   show(pads && !tray, 'offroadBetween', 'offroadFall', 'offroadStart', 'offroadEnd');
   show(loose && piece.kind === 'curve', 'offroadBend');
   show(pads && (piece.lanes ?? 2) > 1, 'offroadLanes');
@@ -100,11 +109,14 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
 }
 /** A setting is about the parts and the piece, not about the surface: another surface leaves it as it is. */
 const KEPT: readonly Key[] = ['offroadLanes', 'offroadBanks', 'offroadBankWidth', 'offroadHold', 'offroadPin', 'offroadPinLength', 'offroadPinFit', 'offroadSpare', 'offroadHoles', 'offroadPitch', 'offroadCaps', 'offroadPrint', 'offroadDetail'];
+const RISE_KEYS: readonly Key[] = ['offroadForm', 'offroadTop', 'offroadHump', 'offroadRidges', 'offroadDiff', 'offroadHeight'];
 /** The settings of a newly chosen surface. A hill is the road itself, so it is in every lane. */
 export function offroadChosen(kind: string, type: string, now: Partial<OffroadSettings>): OffroadSettings {
   const o = offroadSettings(now), next = offroadStart(kind, type);
   for (const key of KEPT) (next as unknown as Values)[key] = o[key];
   if (HILL_TYPES.includes(type)) next.offroadLanes = 'all';
+  // A big rise stays when it gets another ground.
+  if (isRise(o) && isRise({ ...next, offroadForm: 'rise' })) for (const key of RISE_KEYS) (next as unknown as Values)[key] = o[key];
   return next;
 }
 /** The type a surface starts with: its first that this piece can take. */
@@ -180,7 +192,8 @@ export function offroadControls(p: Values) {
       fold('Lower in places', slide('offroadBetween', 'Between the wheels', 'lower, more room', 'as high', undefined, undefined, 5) + note('trench') +
       slide('offroadFall', 'Falls to the outside', 'level', 'rounded', undefined, undefined, 5) +
       slide('offroadBend', 'Lower in bends', 'the same', 'much lower', undefined, undefined, 5)) + note('bend')) +
-    part('Shape', number('offroadCount', 'Number', 1) + slide('offroadWave', 'Length of the hills', 'short', 'long', 20, 300, 5) + number('offroadSize', 'Size') +
+    part('Shape', pick('offroadForm', 'Shape of the ground', hint('One big rise is a long way up with a low hump in it, a high top, and down again.')) + slide('offroadTop', 'Place of the top', 'end A', 'end B', undefined, undefined, 5) +
+      slide('offroadHump', 'Low hump before it', 'none', 'high', undefined, undefined, 5) + number('offroadRidges', 'Ridges along the piece', 1) + number('offroadCount', 'Number', 1) + slide('offroadWave', 'Length of the hills', 'short', 'long', 20, 300, 5) + number('offroadSize', 'Size') +
       number('offroadSpacing', 'From log to log') + flag('offroadStagger', 'Left and right take turns') + flag('offroadRails', 'Railings') +
       slide('offroadRough', 'Roughness', 'smooth', 'rough', undefined, undefined, 5) + slide('offroadDiff', 'Left and right differ', 'the same', 'rocks the car', undefined, undefined, 5) +
       pick('offroadWater', 'Pools and puddles', hint('Empty leaves a closed hollow: pour in clear resin, or model it yourself.')) + number('offroadGap', 'Length of the gap under the logs') +
@@ -321,6 +334,10 @@ export function syncOffroadControls(form: HTMLFormElement) {
 export function applyOffroadChoice(el: HTMLInputElement): HTMLInputElement[] {
   // A road that rises does so in every lane.
   if (el.name === 'offroadSlot' && el.value === 'rise') return fill(el.form!, { ...settingsOf(el.form!), offroadLanes: 'all' });
+  if (el.name === 'offroadForm') {
+    const now = settingsOf(el.form!), next = { ...now, offroadHeight: isRise(now) ? RISE_HEIGHT : offroadStart(now.offroadKind, now.offroadType).offroadHeight };
+    return fill(el.form!, shownPiece ? startFor({ ...shownPiece, ...next } as OffroadTrack, next) : next);
+  }
   if (el.name !== 'offroadKind' && el.name !== 'offroadType') return [];
   const form = el.form!, e = form.elements as unknown as Fields, piece = pieceOf(form);
   const kind = e.offroadKind.value, type = el.name === 'offroadKind' ? (kind === 'none' ? 'none' : firstType(kind, piece)) : e.offroadType.value;

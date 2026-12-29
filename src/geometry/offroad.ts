@@ -68,6 +68,11 @@ export interface OffroadSettings {
   offroadInserts: string;
   /** Pools and puddles: with water, or empty to fill yourself. */
   offroadWater: string;
+  /** The shape under a natural ground: hills that go on and on, or one big rise with its top, a low hump and ridges along it. */
+  offroadForm: string;
+  offroadTop: number;
+  offroadHump: number;
+  offroadRidges: number;
   offroadWave: number;
   offroadSize: number;
   offroadCount: number;
@@ -126,6 +131,10 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadGap: 48,
   offroadInserts: '',
   offroadWater: 'water',
+  offroadForm: 'waves',
+  offroadTop: 60,
+  offroadHump: 35,
+  offroadRidges: 2,
   offroadWave: 110,
   offroadSize: 14,
   offroadCount: 9,
@@ -173,6 +182,9 @@ export const OFFROAD_KEYS = Object.freeze(Object.keys(OFFROAD_DEFAULTS) as (keyo
 export const OFFROAD_LIMITS = Object.freeze({
   offroadHeight: [1, 30, 'The height of the surface', ' mm'],
   offroadHill: [2, 100, 'The height of the hill', ' mm'],
+  offroadTop: [20, 80, 'The place of the top', ' %'],
+  offroadHump: [0, 80, 'The height of the low hump', ' %'],
+  offroadRidges: [0, 4, 'The number of ridges', ''],
   offroadWave: [20, 600, 'The length of the hills', ' mm'],
   offroadSize: [2, 60, 'The size', ' mm'],
   offroadCount: [1, 30, 'The number', ''],
@@ -201,9 +213,10 @@ export const OFFROAD_LIMITS = Object.freeze({
   offroadArches: [1, 5, 'The number of arches', ''],
   offroadGap: [15, 150, 'The gap under the logs', ' mm'],
 } as const);
-const WHOLE = ['offroadCount', 'offroadSeed', 'offroadSpare', 'offroadArches'];
+const WHOLE = ['offroadRidges', 'offroadCount', 'offroadSeed', 'offroadSpare', 'offroadArches'];
 
 export const OFFROAD_CHOICES = Object.freeze({
+  offroadForm: [['waves', 'Rolling hills'], ['rise', 'One big rise']],
   offroadHillPart: [['whole', 'Up and down'], ['up', 'Way up'], ['down', 'Way down']],
   offroadSlot: [['level', 'Stays level'], ['rise', 'Rises along']],
   offroadOpen: [['open', 'Open'], ['closed', 'Closed']],
