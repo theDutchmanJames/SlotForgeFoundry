@@ -9,6 +9,8 @@ import type { TrackPack } from './library-database.ts';
 export const SPECIAL_SHORT_NAMES = Object.freeze({
   hairpin: 'Hairpin',
   r0Crossover: 'R0 crossover',
+  crossover: 'Crossover',
+  curvedCrossover: 'Curved crossover',
   pit: 'Pit lane',
   curvedPitLane: 'Curved pit lane',
   pitEntry: 'Pit entry',
@@ -29,8 +31,8 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   joker: 'Joker lap',
 });
 
-// The hairpins and the duel cross or race two lanes, so they need two.
-export const TWO_LANE_ONLY = new Set(['hairpin', 'r0Crossover', 'duel']);
+// The hairpins, the crossovers and the duel cross or race two lanes, so they need two.
+export const TWO_LANE_ONLY = new Set(['hairpin', 'r0Crossover', 'crossover', 'curvedCrossover', 'duel']);
 
 export function specialsFor(lanes: number) {
   return SPECIAL_PIECES.filter(([type]) => !TWO_LANE_ONLY.has(type) || lanes === 2);

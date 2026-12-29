@@ -167,7 +167,7 @@ test('settings it cannot be made with are refused in words', () => {
   assert.throws(() => buildTrack(wasm, { ...p, radius: 90 }), /at least 101 mm/);
   assert.throws(() => buildTrack(wasm, { ...p, radius: 600 }), /too shallow for a guide/);
   assert.throws(() => buildTrack(wasm, { ...p, borderSide: 'inner' }), /no inside border/);
-  assert.throws(() => buildTrack(wasm, { ...p, segments: 4 }), /passes through a hairpin crossover/);
+  assert.throws(() => buildTrack(wasm, { ...p, segments: 4 }), /passes through the crossing of the lanes/);
 });
 
 test('the crossing test print and the conductor map cover its one crossing', () => {

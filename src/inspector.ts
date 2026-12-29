@@ -335,7 +335,7 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
       html += '<h4 class="special-title">' + esc(specialName(p.special.preset ?? p.special.type)) + '</h4>' + specialControls(p as SpecialPiece);
       html += details('Assembly and wiring', '<div data-assembly-notes="' + esc(p.special.type) + '">' +
         assemblyNotesMarkup(p as SpecialPiece) + '</div>' +
-        (['hairpin','r0Crossover','diamond'].includes(p.special.type)
+        (['hairpin','r0Crossover','crossover','diamond'].includes(p.special.type)
           ? full('export-crossing-sample', 'Export crossing test STL', 'export') : ''));
     } else road += choice('kind', 'Kind of piece', p.kind, kinds);
     if (p.kind === 'import')

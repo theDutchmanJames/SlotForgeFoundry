@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isCircuitFile, readCircuitFile, skippedText } from '../src/circuit-file.ts';
+import { borderEndProfile } from '../src/geometry/border-ends.ts';
 import { customTrackPlan } from '../src/custom-track.ts';
 import { inspectFlatImport } from '../src/drawings/flat-import.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
@@ -141,14 +142,131 @@ test('straights and corners lie where Circuit has them, mirrored and turned', ()
 
 test('off-centre slots keep their place, and what has no match is named', () => {
   const narrowing = { id: 'n', name: 'Narrowing', parameters: { ...straight.parameters, laneRoutes: [[[0, 40], [1, 60]], [[0, 120], [1, 100]]] } };
-  const swap = { id: 'x', name: 'Crossover', parameters: { ...straight.parameters, laneRoutes: [[[0, 40], [1, 120]], [[0, 120], [1, 40]]] } };
+  const rail = { id: 'x', name: 'Guardrail', parameters: { type: 'scenery', lengthMm: 200, widthMm: 14 } };
   const wall = { id: 'w', name: 'Border', parameters: { type: 'straight-border', lengthMm: 200, widthMm: 50, side: 'outer' } };
-  const pieces = piecesOf(file([narrowing, swap, wall], [at('n'), at('x'), at('w'), at('w')]));
+  const pieces = piecesOf(file([narrowing, rail, wall], [at('n'), at('x'), at('w', { y: 900 }), at('w', { y: 1900 })]));
   assert.equal(pieces.placements.length, 1);
   close(ends(pieces, 0, 1)[0], [0, -40]);
   close(ends(pieces, 0, 1)[1], [200, -60]);
-  assert.equal(skippedText(pieces.skipped), 'Crossover, Border (2)');
+  // Borders that lie along no road.
+  assert.equal(skippedText(pieces.skipped), 'Guardrail, Border (2)');
   assert.throws(() => readCircuitFile(file([wall], [at('w')])), /None of the pieces.*Border/);
+});
+
+// The lanes Beardy's layout lost: a crossover as Policar, Ninco and most others sell it.
+const crossover = { id: 'x', name: 'Crossover', parameters: { type: 'straight', lengthMm: 358, laneCount: 2, laneSpacingMm: 90, widthMm: 179, laneRoutes: [[[0, 44.5], [1, 134.5]], [[0, 134.5], [1, 44.5]]] } };
+const policar = { laneCount: 2, laneSpacingMm: 90, widthMm: 179 };
+const long = { id: 'l', name: 'Straight 358', parameters: { type: 'straight', lengthMm: 358, ...policar } };
+const short = { id: 'k', name: 'Straight 179', parameters: { type: 'straight', lengthMm: 179, ...policar } };
+const r2 = { id: 'r', name: 'R2', parameters: { type: 'curve', innerRadiusMm: 268.5, angleDeg: 45, ...policar } };
+const edging = { id: 'b', name: 'Straight border', parameters: { type: 'straight-border', lengthMm: 179, widthMm: 60, side: 'outer' } };
+const out = { id: 'e', name: 'End border', parameters: { ...edging.parameters, lengthMm: 90, taper: 'out' } };
+const insideR2 = { id: 'i', name: 'R2 inner border', parameters: { type: 'curve-border', innerRadiusMm: 208.5, widthMm: 60, angleDeg: 22.5, side: 'inner' } };
+const outsideR2 = { id: 'o', name: 'R2 outer border', parameters: { type: 'curve-border', innerRadiusMm: 447.5, widthMm: 60, angleDeg: 22.5, side: 'outer' } };
+const all = [crossover, long, short, r2, edging, out, insideR2, outsideR2];
+const paramsOf = ({ sources, placements }: ReturnType<typeof piecesOf>, i: number) => sources[placements[i].source].track.params;
+
+test('a crossover changes the sides of its lanes, on a straight and in a corner', () => {
+  const bend = { id: 'y', name: 'Racing curve', parameters: { type: 'curve', innerRadiusMm: 214, angleDeg: 90, laneCount: 2, laneSpacingMm: 78, widthMm: 156, laneRoutes: [[[0, 39], [1, 117]], [[0, 117], [1, 39]]] } };
+  const pieces = piecesOf(file([...all, bend], [at('x', { x: 100, y: 200 }), at('l', { x: 458, y: 200 }), at('y', { x: 0, y: 0 })]));
+  assert.deepEqual(pieces.skipped, []);
+  assert.deepEqual(pieces.notes, []);
+  const p = paramsOf(pieces, 0);
+  assert.deepEqual([p.special?.type, p.kind, p.length, p.width, p.lanes, p.laneSpacing], ['crossover', 'straight', 358, 179, 2, 90]);
+  assert.deepEqual([paramsOf(pieces, 2).special?.type, paramsOf(pieces, 2).kind, paramsOf(pieces, 2).angle], ['crossover', 'curve', 90]);
+  for (const i of [0, 2]) {
+    const q = paramsOf(pieces, i), offsets = nativePath(q).laneOffsets!;
+    assert.ok(Math.abs(offsets(0)[0] - offsets(1)[1]) < 1e-9 && Math.abs(offsets(0)[0] + q.laneSpacing / 2) < 1e-9);
+  }
+  // It meets the straight behind it, slot on slot.
+  const end = [0, 1].map((lane) => xyOf(pieces.placements[0].pose, nativePath(p).point(1, nativePath(p).laneOffsets!(1)[lane])));
+  const next = [0, 1].map((lane) => ends(pieces, 1, lane)[0]);
+  for (const e of end) assert.ok(next.some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 0.01));
+  // Where it cannot be made there is plain road in its place, never a hole.
+  assert.equal(pieces.sources[pieces.placements[0].source].instead?.at(-1)?.track.params.special, undefined);
+});
+
+test('a crossover that swaps in part of its road keeps that', () => {
+  const part = { ...crossover, parameters: { ...crossover.parameters, laneRoutes: [[[0, 44.5], [0.2, 44.5], [0.8, 134.5], [1, 134.5]], [[0, 134.5], [0.2, 134.5], [0.8, 44.5], [1, 44.5]]] } };
+  assert.ok(Math.abs(paramsOf(piecesOf(file([part], [at('x')])), 0).special!.swapLength! - 0.6 * 358) < 0.01);
+});
+
+test('two roads that cross, roads side by side and roads with a branch all come in', () => {
+  const lane = { widthMm: 76, laneCount: 2, laneSpacingMm: 35 };
+  const cross = { id: 'q', name: 'Intersection', parameters: { type: 'track', roads: [{ x: 0, y: 115, angleDeg: 0, ...lane, parts: [[230]] }, { x: 115, y: 0, angleDeg: 90, ...lane, parts: [[230]] }] } };
+  const four = { id: 'v', name: 'Lap counter, 4 lanes', parameters: { type: 'track', roads: [{ x: 0, y: 89.5, angleDeg: 0, ...policar, parts: [[179]] }, { x: 0, y: 268.5, angleDeg: 0, ...policar, parts: [[179]] }] } };
+  const pit = { id: 'p', name: 'Pit entry', parameters: { type: 'track', roads: [{ x: 0, y: 87.5, angleDeg: 0, widthMm: 175, laneCount: 2, laneSpacingMm: 90, parts: [[300]] }], spurs: [{ road: 0, lane: 1, at: 0.22, end: [300, 220, 0], widthMm: 90 }] } };
+  const offCentre = { ...cross, id: 'z', name: 'Crossroads', parameters: { type: 'track', roads: [cross.parameters.roads[0], { ...cross.parameters.roads[1], x: 60 }] } };
+  const pieces = piecesOf(file([cross, four, pit, offCentre], [at('q', { x: 1000 }), at('v'), at('p', { x: 3000 }), at('z', { x: 5000 })]));
+  assert.equal(skippedText(pieces.skipped), 'Crossroads');
+  assert.equal(pieces.placements.length, 4);
+  assert.deepEqual([paramsOf(pieces, 0).special?.type, paramsOf(pieces, 0).special?.crossingAngle, paramsOf(pieces, 0).length], ['diamond', 90, 230]);
+  assert.ok(Math.hypot(pieces.placements[0].pose.x - 1115, pieces.placements[0].pose.y + 115) < 0.01);
+  assert.deepEqual([pieces.placements[1].pose.y, pieces.placements[2].pose.y], [-89.5, -268.5]);
+  assert.match(pieces.notes.join(), /“Pit entry” has a branch/);
+});
+
+/** Where the border of a side of a placed road runs, on the plan, and how wide it is halfway. */
+function borderOf(pieces: ReturnType<typeof piecesOf>, i: number, side: 'outer' | 'inner') {
+  const p = paramsOf(pieces, i), path = nativePath(p), profile = borderEndProfile(path, p as never, side), sign = side === 'outer' ? 1 : -1;
+  const point = (t: number, more = 0) => xyOf(pieces.placements[i].pose, path.point(t, sign * (p.width / 2 + more)));
+  return { from: point(profile.start), to: point(profile.finish), far: point((profile.start + profile.finish) / 2, 60), width: profile.widthAt((profile.start + profile.finish) / 2), ends: p.borderEnds?.[side] };
+}
+
+test('borders come in on the pieces they lie along, only where they are', () => {
+  // A straight with borders below its first half, one with none, and one whose border tapers away.
+  const pieces = piecesOf(file(all, [
+    at('l'), at('b', { y: 179 }),
+    at('l', { x: 358 }),
+    at('l', { x: 716 }), at('b', { x: 716, y: 179 }), at('e', { x: 895, y: 179 }),
+    // Above the road: the border turned over, as Circuit lays it there.
+    at('k', { x: 1074 }), at('b', { x: 1074, flip: true }),
+  ]));
+  assert.deepEqual(pieces.skipped, []);
+  assert.equal(pieces.placements.length, 4);
+  assert.deepEqual([0, 1, 2, 3].map((i) => paramsOf(pieces, i).borderSide), ['inner', 'none', 'inner', 'outer']);
+  const first = borderOf(pieces, 0, 'inner');
+  close(first.from, [0, -179]);
+  close(first.to, [179, -179]);
+  close(first.far, [89.5, -239]);
+  assert.equal(first.width, 60);
+  assert.equal(first.ends?.finish?.shape, 'square');
+  assert.equal(first.ends?.start, undefined);
+  const tapered = borderOf(pieces, 2, 'inner');
+  close(tapered.to, [716 + 179 + 90, -179]);
+  assert.deepEqual([tapered.ends?.finish?.shape, tapered.ends?.finish?.length], ['rounded', 'long']);
+  const above = borderOf(pieces, 3, 'outer');
+  assert.equal(above.ends, undefined);
+  close(above.far, [1074 + 89.5, 60]);
+  // The layout knows them as its own borders, to change on the Borders tab.
+  assert.deepEqual(pieces.sources[pieces.placements[0].source].borders, { width: 60, middle: 60, stop: 'square' });
+});
+
+test('borders follow corners, mirrored and turned, two short ones as one', () => {
+  for (const turned of [{}, { flip: true }, { angle: 90 }, { angle: 200, flip: true }]) {
+    const spin = 'flip' in turned ? -1 : 1, start = ('angle' in turned ? turned.angle! : 0);
+    const next = { ...turned, angle: start + spin * 22.5 };
+    const pieces = piecesOf(file(all, [at('r', turned), at('i', turned), at('i', next), at('o', next)]));
+    assert.deepEqual(pieces.skipped, []);
+    const p = paramsOf(pieces, 0);
+    assert.equal(p.borderSide, 'both');
+    assert.equal(p.borderEnds?.inner, undefined);
+    assert.ok(Math.abs(p.borderEnds!.outer!.start!.at - 0.5) < 1e-6 && p.borderEnds!.outer!.finish === undefined);
+    assert.deepEqual([p.borderEntry, p.borderApex, p.borderExit], [60, 60, 60]);
+  }
+});
+
+test('one long border serves several roads, a crossover too, and borders of another level stay off', () => {
+  const long2 = { ...edging, id: 'g', parameters: { ...edging.parameters, lengthMm: 500 } };
+  const pieces = piecesOf(file([...all, long2], [at('x'), at('k', { x: 358 }), at('g', { y: 179 })]));
+  assert.deepEqual([0, 1].map((i) => paramsOf(pieces, i).borderSide), ['inner', 'inner']);
+  assert.equal(paramsOf(pieces, 0).special?.type, 'crossover');
+  assert.equal(paramsOf(pieces, 0).borderEnds, undefined);
+  close(borderOf(pieces, 1, 'inner').to, [500, -179]);
+  const high = { elevation: { startMm: 80, endMm: 80 } };
+  const raised = piecesOf(file(all, [at('k'), at('k', { y: 179 + 60, ...high }), at('b', { y: 179, ...high })]));
+  assert.equal(paramsOf(raised, 0).borderSide, 'none');
+  assert.equal(paramsOf(raised, 1).borderSide, 'outer');
 });
 
 test('a road of several bends becomes one piece for each', () => {

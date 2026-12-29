@@ -9,7 +9,7 @@ import type { Vec2 } from './types.ts';
 import type { BorderSide } from './geometry/placements.ts';
 import type { TrackParams, TrackPath } from './track.ts';
 
-/** The settings of a hairpin, a late-apex duel or a chicane. Each reads its own. */
+/** The settings of a hairpin, a lane crossover, a late-apex duel or a chicane. Each reads its own. */
 interface RacingSpecial {
   type: string;
   crossingAt: number;
@@ -19,8 +19,10 @@ interface RacingSpecial {
   hand: string;
   entryRadius: number;
   exitRadius: number;
+  /** Lane crossover: how much of the road the lanes take to change sides, in mm; all of it when left out. */
+  swapLength?: number;
 }
-/** A racing special: a hairpin, a late-apex duel or a chicane. */
+/** A racing special: a hairpin, a lane crossover, a late-apex duel or a chicane. */
 export type RacingPiece = TrackParams & { special: RacingSpecial };
 /** Where the axis of a racing piece runs, and which way, at one point along it. */
 interface AxisFrame {
@@ -46,15 +48,26 @@ const smooth = (t: number) => t * t * t * (10 + t * (-15 + 6 * t));
 const mix = (a: Vec2, b: Vec2, t: number) => move(a, minus(b, a), t);
 const degrees = (angle: number) => (angle * Math.PI) / 180;
 export const isRacingPiece = (p: { special?: { type: string } | null }): p is RacingPiece =>
-  ['hairpin', 'r0Crossover', 'duel', 'chicane'].includes(p.special?.type as string);
-/** A crossover: a hairpin that crosses its lanes twice, or the R0 Crossover that crosses them once. */
-export const isCrossover = (type: unknown) => type === 'hairpin' || type === 'r0Crossover';
+  ['hairpin', 'r0Crossover', 'crossover', 'duel', 'chicane'].includes(p.special?.type as string);
+/** A piece whose lanes change sides once: the R0 Crossover, or the lane crossover on a straight or a corner. */
+const crossesOnce = (type: unknown) => type === 'r0Crossover' || type === 'crossover';
+/** A crossover: a hairpin that crosses its lanes twice, or a piece that crosses them once. */
+export const isCrossover = (type: unknown) => type === 'hairpin' || crossesOnce(type);
 /** Where the road of a racing piece starts on its inside: the R0 Crossover fills the whole half disc. */
 export const roadInside = (p: { special?: { type: string } | null; radius: number; width: number }) =>
   p.special?.type === 'r0Crossover' ? -p.radius : -p.width / 2;
 /** The angle, in degrees, at which the two lanes of an R0 Crossover cross. */
 export const r0CrossingAngle = (p: { radius: number; laneSpacing: number }) =>
   (2 * Math.asin(Math.min(1, p.laneSpacing / (2 * p.radius))) * 180) / Math.PI;
+type SwapPiece = { kind: string; length: number; radius: number; angle: number; laneSpacing: number; special: { swapLength?: number } };
+/** The road of a lane crossover along its centre line, in mm. */
+export const swapRoad = (p: Pick<SwapPiece, 'kind' | 'length' | 'radius' | 'angle'>) =>
+  p.kind === 'curve' ? (p.radius * p.angle * Math.PI) / 180 : p.length;
+/** How much of that road its lanes take to change sides. */
+export const swapLengthOf = (p: SwapPiece) => Math.min(p.special.swapLength ?? Infinity, swapRoad(p));
+/** The angle, in degrees, at which the lanes of a lane crossover cross. */
+export const swapAngle = (p: SwapPiece) =>
+  (2 * Math.atan((Math.PI * p.laneSpacing) / (2 * swapLengthOf(p))) * 180) / Math.PI;
 
 function within(value: number, min: number, max: number, name: string) {
   if (!Number.isFinite(value) || value < min || value > max)
@@ -116,6 +129,22 @@ export function validateRacingPiece(p: RacingPiece) {
         );
       shiftGeometry(0.42 * p.length, s.offset, r, label);
     }
+    return;
+  }
+  if (s.type === 'crossover') {
+    if (p.lanes !== 2) throw Error('A lane crossover changes the sides of two lanes. Choose a two-lane pack.');
+    if (p.laneAdjustment)
+      throw Error('A lane crossover lays out its own slots. Set lane spacing through the piece to Uniform.');
+    if (p.kind === 'curve') within(p.angle, 10, 180, 'Sweep of the lane crossover (degrees)');
+    if (s.swapLength !== undefined) within(s.swapLength, 20, 20000, 'Length of the crossing (mm)');
+    within(s.isolation, 0.2, 12, 'Braid isolation clearance (mm)');
+    const angle = swapAngle(p);
+    if (angle < 12)
+      throw Error('The lanes would cross at only ' + angle.toFixed(1) + '°, too shallow for a guide to follow. Let them change sides over at most ' +
+        Math.floor((Math.PI * p.laneSpacing) / (2 * Math.tan((6 * Math.PI) / 180))) + ' mm.');
+    if (angle > 100)
+      throw Error('The lanes would change sides too sharply. Give the crossing at least ' +
+        Math.ceil((Math.PI * p.laneSpacing) / (2 * Math.tan((50 * Math.PI) / 180))) + ' mm of road.');
     return;
   }
   if (p.kind !== 'curve' || p.lanes !== 2)
@@ -291,7 +320,18 @@ function curveAxis(p: RacingPiece) {
   };
 }
 
+// The plain road under a lane crossover on a straight.
+function straightAxis(p: RacingPiece): Axis {
+  return {
+    knots: [0, 1],
+    total: p.length,
+    frame: (t: number): AxisFrame => ({ xy: [(t - 0.5) * p.length, 0], direction: [1, 0] }),
+    station: (xy: Vec2) => xy[0] / p.length + 0.5,
+  };
+}
+
 function axisFor(p: RacingPiece): Axis {
+  if (p.special.type === 'crossover' && p.kind === 'straight') return straightAxis(p);
   return p.special.type === 'chicane' ? chicaneAxis(p) : curveAxis(p);
 }
 const across = (frame: AxisFrame, v: number) => move(frame.xy, left(frame.direction), v);
@@ -400,6 +440,13 @@ function r0Offset(p: RacingPiece, lane: number, t: number) {
   return cx * Math.sin(a) + Math.sqrt(p.radius * p.radius - cx * cx * Math.cos(a) ** 2) - p.radius;
 }
 
+// A lane crossover: the lanes change sides over the middle of the road, with
+// no slope where they start and end, so they run straight into the next piece.
+function swapOffset(p: RacingPiece, lane: number, t: number) {
+  const u = Math.max(0, Math.min(1, 0.5 + ((t - 0.5) * swapRoad(p)) / swapLengthOf(p)));
+  return (lane - 0.5) * p.laneSpacing * Math.cos(Math.PI * u);
+}
+
 function offsetOfLane(path: TrackPath, t: number, lane: Vec2[]) {
   const centre = path.point(t, 0),
     dir = path.tangent(t),
@@ -434,7 +481,7 @@ function distanceToLane(xy: Vec2, curve: Vec2[]) {
 function isolationSites(p: RacingPiece, path: TrackPath, axis: CurveAxis) {
   const acrossWidth =
     2 * (p.slotWidth / 2 + braidSpan(p)) + p.special.isolation;
-  const once = p.special.type === 'r0Crossover';
+  const once = crossesOnce(p.special.type);
   const crossings = once ? [0.5] : [p.special.crossingAt, 1 - p.special.crossingAt];
   const sites = path.measuredLanes!.map((lane, i) => {
     const other = path.laneCurves![1 - i];
@@ -522,13 +569,18 @@ export function racingPath(p: RacingPiece) {
   } else {
     path.laneOffsets = (t) =>
       Array.from({ length: p.lanes }, (_, i) =>
-        type === 'hairpin' ? hairpinOffset(p, i, t) : type === 'r0Crossover' ? r0Offset(p, i, t) : laneOffsetAt(p, i, t),
+        type === 'hairpin' ? hairpinOffset(p, i, t) : type === 'r0Crossover' ? r0Offset(p, i, t) : type === 'crossover' ? swapOffset(p, i, t) : laneOffsetAt(p, i, t),
       );
     const laneStations = new Set<number>(isCrossover(type) ? [] : axis.knots);
     if (isCrossover(type)) {
       const steps = Math.max(160, axis.knots.length * 2);
       sample(steps, (t) => laneStations.add(t));
-      for (const t of type === 'r0Crossover' ? [0.5] : [p.special.crossingAt, 0.5, 1 - p.special.crossingAt])
+      if (type === 'crossover') {
+        // Fine enough over the crossing itself, and a point where it starts and ends.
+        const share = swapLengthOf(p) / swapRoad(p);
+        sample(steps, (u) => laneStations.add(0.5 + (u - 0.5) * share));
+      }
+      for (const t of crossesOnce(type) ? [0.5] : [p.special.crossingAt, 0.5, 1 - p.special.crossingAt])
         laneStations.add(t);
     } else if (p.laneAdjustment) sample(160, (t) => laneStations.add(t));
     path.laneStations = [...laneStations]
@@ -573,7 +625,7 @@ export function racingPath(p: RacingPiece) {
 // neighbouring slots occupy the same relative positions as the full piece.
 export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: string, length: number) {
   const internal = joint === 'seam';
-  const swaps = !internal && p.special.type === 'r0Crossover';
+  const swaps = !internal && crossesOnce(p.special.type);
   const middle = p.segments > 1 ? Math.floor(p.segments / 2) / p.segments : 0.5;
   const start = internal ? middle : 1;
   const finish = internal ? middle : 0;
@@ -605,7 +657,7 @@ export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: 
       return local(t, source.tangent(station(t)));
     },
     laneOffsets(t) {
-      // The R0 Crossover swaps its lanes: across a joint between its two
+      // A crossover that crosses once swaps its lanes: across a joint between its two
       // ends, the slot that leaves on one side runs on in the slot on that side.
       const offsets = source.laneOffsets!(station(t));
       return swaps && t >= 0.5 ? offsets.reverse() : offsets;

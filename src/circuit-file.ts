@@ -3,10 +3,13 @@
 // a Circuit drawing gives, and a Bezier path where its shape allows one. Track
 // pieces become piece recipes with a place for each, for the Track Planner.
 // Circuit works Y-down, Foundry Y-up.
+import { bordersAlong, type CircuitBorder } from './circuit-borders.ts';
 import { starterPack } from './library-profile.ts';
+import { specialDefaults } from './special-pieces.ts';
 import type { BezierNode, BezierRecipe } from './custom-track.ts';
 import type { LibraryTrack } from './library-profile.ts';
 import type { InferredWidths, ProfileSource } from './imports.ts';
+import type { BorderMark } from './planner-borders.ts';
 import type { Pose } from './planner-model.ts';
 import type { SlotPosition } from './slot-position.ts';
 import type { TrackParams } from './track.ts';
@@ -45,8 +48,23 @@ export interface CircuitSkipped {
   name: string;
   count: number;
 }
+/** What a road piece becomes when it cannot be made with all it has in Circuit. */
+export interface CircuitInstead {
+  track: LibraryTrack;
+  /** What it loses, for the message: “without its borders”. */
+  without: string;
+  borders?: BorderMark;
+}
+export interface CircuitSource {
+  name: string;
+  track: LibraryTrack;
+  /** What the layout remembers of the borders it got. */
+  borders?: BorderMark;
+  /** Tried in turn when the piece itself cannot be made. */
+  instead?: CircuitInstead[];
+}
 export interface CircuitPieces {
-  sources: { name: string; track: LibraryTrack }[];
+  sources: CircuitSource[];
   placements: CircuitPlacement[];
   skipped: CircuitSkipped[];
   notes: string[];
@@ -55,7 +73,8 @@ export type CircuitFile =
   | { kind: 'freeform'; title: string; drawing: CircuitDrawing; bezier: CircuitBezier | null }
   | { kind: 'pieces'; title: string; pieces: CircuitPieces };
 
-const MAX_PIECES = 1500;
+// As many as Circuit allows; a border is one of them, but no piece of the layout here.
+const MAX_PIECES = 2000;
 const finite = (v: unknown, limit = 1e6): v is number => Number.isFinite(v) && Math.abs(v as number) <= limit;
 const need = (ok: unknown, message = 'This Circuit file has an invalid piece. Export the track from Circuit again.') => {
   if (!ok) throw Error(message);
@@ -329,15 +348,26 @@ interface Run {
   /** Fractions of the piece's climb at its two ends. */
   from: number;
   to: number;
+  /** Its two lanes change sides, over this many mm of it; 0 for its whole length. */
+  swap?: number;
+  /** Another road like it crosses its middle, turned this many degrees to the left. */
+  crossing?: number;
 }
 
 // The recipe of a run and where the recipe lies when the run starts at its frame.
-function recipeOf(run: Run, base: TrackParams): { params: TrackParams; pose: Pose } {
+function recipeOf(run: Run, base: TrackParams): { params: TrackParams; pose: Pose } | null {
   const { width, slots, slotsEnd, bend = 0 } = run;
   const params: TrackParams = { ...base, width: r4(width), lanes: slots.length };
   const gap = slots.length > 1 ? (slots.at(-1)! - slots[0]) / (slots.length - 1) : 0;
   if (gap) params.laneSpacing = r4(gap);
   const centred = [slots, slotsEnd].every((list) => list.every((v, i) => Math.abs(v - (width / 2 + (i - (list.length - 1) / 2) * gap)) < 0.005));
+  if (run.crossing !== undefined) {
+    if (!centred) return null;
+    params.special = { ...specialDefaults('diamond', params), crossingAngle: run.crossing };
+  }
+  // Slots that change sides are one piece with a lane crossover.
+  const swaps = run.swap !== undefined && centred && slots.length === 2;
+  if (swaps) params.special = { ...specialDefaults(bend ? 'curvedCrossover' : 'crossover', params), ...(run.swap && { swapLength: run.swap }) };
   if (!centred) {
     // The left edge is the outer edge of a bend to the right, and of a straight.
     const edge = bend < 0 ? 'inner' : 'outer';
@@ -356,14 +386,59 @@ function recipeOf(run: Run, base: TrackParams): { params: TrackParams; pose: Pos
   return { params, pose: within(run.frame, { ...own, x: -x, y: -y }) };
 }
 
-// The runs of a Circuit piece, or null for one without a match.
+// The runs of a Circuit piece: one for each stretch of road, or null for a
+// piece without slots.
 // any: the parameters of a definition, checked here
 function runsOf(p: any, name: string, notes: Set<string>): Run[] | null {
   need(p && typeof p.type === 'string');
-  const single = p.type === 'track' && p.roads?.length === 1 && !p.spurs?.length;
-  if (!['straight', 'curve'].includes(p.type) && !single) return null;
-  // any: the road of a track piece, checked with the rest below
-  const road: any = single ? p.roads[0] : p;
+  if (p.type !== 'track') return ['straight', 'curve'].includes(p.type) ? roadRuns(p, p, name, notes) : null;
+  need(Array.isArray(p.roads) && p.roads.length >= 1 && p.roads.length <= 8);
+  const crossing = crossingOf(p);
+  if (crossing !== null) return roadRuns(p, p.roads[0], name, notes)?.map((run) => ({ ...run, crossing })) ?? null;
+  // Pit lanes and turnouts: the road the branch leaves runs on through the piece.
+  // any: the roads of the piece, checked by roadRuns()
+  const roads: any[] = p.spurs?.length ? [p.roads[p.spurs[0]?.road ?? 0] ?? p.roads[0]] : p.roads;
+  const runs = roads.map((road) => roadRuns(p, road, name, notes));
+  // Roads that cross in any other way have no match.
+  if (runs.some((r) => !r) || (!p.spurs?.length && roads.length > 1 && roadsMeet(roads))) return null;
+  if (p.spurs?.length) notes.add('“' + name + '” has a branch. Here it is the main road only: the Planner has pit lanes and turnouts of its own to put in its place.');
+  return (runs as Run[][]).flat();
+}
+
+const direction = (degrees: number): Vec2 => [Math.cos(rad(degrees)), Math.sin(rad(degrees))];
+// Two straight roads through each other's middle, alike in all but direction:
+// how many degrees the second lies to the left of the first. Null for the rest.
+// any: a track piece, its roads checked by roadRuns()
+function crossingOf(p: any): number | null {
+  if (p.roads.length !== 2 || p.spurs?.length) return null;
+  const [a, b] = p.roads;
+  const straight = (r: any) => r && finite(r.x) && finite(r.y) && finite(r.angleDeg) && r.parts?.length === 1 && r.parts[0]?.length === 1 && !r.laneRoutes && !r.laneOffsetsMm;
+  if (!straight(a) || !straight(b) || a.parts[0][0] !== b.parts[0][0]) return null;
+  if (['widthMm', 'laneCount', 'laneSpacingMm'].some((k) => a[k] !== b[k])) return null;
+  const middle = (r: any) => { const [c, s] = direction(r.angleDeg), half = r.parts[0][0] / 2; return [r.x + c * half, r.y + s * half]; };
+  const [m, n] = [middle(a), middle(b)];
+  if (Math.hypot(m[0] - n[0], m[1] - n[1]) > 0.5) return null;
+  // Circuit's Y runs down, so its angles run the other way round.
+  const turn = (((a.angleDeg - b.angleDeg) % 180) + 180) % 180;
+  return turn >= 55 && turn <= 125 ? turn : null;
+}
+// Whether two of these straight roads run over each other; roads with bends count as meeting.
+// any: the roads of a piece, checked by roadRuns()
+function roadsMeet(roads: any[]) {
+  return roads.some((a, i) => roads.slice(0, i).some((b) => {
+    if (a.parts.length !== 1 || b.parts.length !== 1 || a.parts[0].length > 1 || b.parts[0].length > 1) return true;
+    const [c, s] = direction(a.angleDeg);
+    if (Math.abs(s * Math.cos(rad(b.angleDeg)) - c * Math.sin(rad(b.angleDeg))) > 1e-6) return true;
+    const x = c * (b.x - a.x) + s * (b.y - a.y), y = c * (b.y - a.y) - s * (b.x - a.x);
+    const back = Math.cos(rad(a.angleDeg - b.angleDeg)) < 0, from = back ? x - b.parts[0][0] : x;
+    return Math.abs(y) < (a.widthMm + b.widthMm) / 2 - 0.01 && from < a.parts[0][0] - 0.01 && from + b.parts[0][0] > 0.01;
+  }));
+}
+
+// The runs of one road of a piece: the piece itself, or a road of a track piece.
+// any: the parameters of a definition and its road, checked here
+function roadRuns(p: any, road: any, name: string, notes: Set<string>): Run[] | null {
+  need(road);
   if (road.slotless) return null;
   need(finite(road.widthMm, 10000) && road.widthMm > 0);
   let slots: number[] = road.laneOffsetsMm;
@@ -374,14 +449,18 @@ function runsOf(p: any, name: string, notes: Set<string>): Run[] | null {
     slots = Array.from({ length: road.laneCount }, (_, i) => road.widthMm / 2 + (i - (road.laneCount - 1) / 2) * gap);
   }
   need(Array.isArray(slots) && slots.length >= 1 && slots.length <= 8 && slots.every((v, i) => finite(v, 10000) && v > 0 && v < road.widthMm && (!i || v > slots[i - 1])));
-  let slotsEnd = slots;
+  let slotsEnd = slots, swap: number | undefined;
   const routes = road.laneRoutes;
   if (routes !== undefined) {
     need(Array.isArray(routes) && routes.length === slots.length && routes.every((r: unknown) => Array.isArray(r) && r.length >= 2 && r.every((k) => Array.isArray(k) && finite(k[1], 10000))));
     slotsEnd = routes.map((r: number[][]) => r.at(-1)![1]);
-    // Slots that swap sides cross each other: Foundry has no plain road for that.
-    if (slotsEnd.some((v, i) => i && v <= slotsEnd[i - 1])) return null;
-    if (routes.some((r: number[][]) => r.length > 2)) notes.add('“' + name + '” moves its slots partway along. Here they run evenly from one end to the other.');
+    if (slotsEnd.some((v, i) => i && v <= slotsEnd[i - 1])) {
+      // Slots that swap sides: a lane crossover, or plain road between the same slots.
+      const crossed = slotsEnd;
+      slotsEnd = [...crossed].sort((a, b) => a - b);
+      if (slots.length === 2 && slots.every((v, i) => Math.abs(crossed[1 - i] - v) < 0.01)) swap = swapShare(routes);
+      else notes.add('“' + name + '” crosses its slots in a way Foundry has no piece for. Here it is plain road of the same size.');
+    } else if (routes.some((r: number[][]) => r.length > 2)) notes.add('“' + name + '” moves its slots partway along. Here they run evenly from one end to the other.');
   }
   if (p.laneChange || road.changes?.length) notes.add('“' + name + '” is a lane changer. Here it is plain road of the same size, without the changer.');
   let width: number = road.widthMm, shift = 0;
@@ -397,14 +476,14 @@ function runsOf(p: any, name: string, notes: Set<string>): Run[] | null {
   const start = (x: number, y: number, degrees = 0): Pose => ({ x, y: -y, a: -rad(degrees), flip: false });
   if (p.type === 'straight') {
     need(finite(p.lengthMm, 10000) && p.lengthMm > 0);
-    return [{ frame: start(0, shift + width / 2), length: p.lengthMm, width, slots, slotsEnd, from: 0, to: 1 }];
+    return [{ frame: start(0, shift + width / 2), length: p.lengthMm, width, slots, slotsEnd, from: 0, to: 1, ...(swap !== undefined && { swap: swap * p.lengthMm }) }];
   }
   if (p.type === 'curve') {
     need(finite(p.innerRadiusMm, 10000) && p.innerRadiusMm > 0 && finite(p.angleDeg, 180) && p.angleDeg > 0);
     const radius = p.innerRadiusMm + shift + width / 2;
     // Its slots count from the inner edge, on the right of this bend.
     const left = (list: number[]) => list.map((v) => width - v).reverse();
-    return [{ frame: start(0, -radius), radius, bend: p.angleDeg, width, slots: left(slots), slotsEnd: left(slotsEnd), from: 0, to: 1 }];
+    return [{ frame: start(0, -radius), radius, bend: p.angleDeg, width, slots: left(slots), slotsEnd: left(slotsEnd), from: 0, to: 1, ...(swap !== undefined && { swap: swap * radius * rad(p.angleDeg) }) }];
   }
   need(finite(road.x) && finite(road.y) && finite(road.angleDeg) && Array.isArray(road.parts) && road.parts.length >= 1 && road.parts.length <= 12);
   const lengths = road.parts.map((q: number[]) => {
@@ -412,17 +491,60 @@ function runsOf(p: any, name: string, notes: Set<string>): Run[] | null {
     return q.length > 1 ? q[0] * Math.abs(rad(q[1])) : q[0];
   });
   const total = lengths.reduce((a: number, b: number) => a + b, 0);
+  if (swap !== undefined && lengths.length > 1) {
+    swap = undefined;
+    notes.add('“' + name + '” crosses its slots in a bend that Foundry has no piece for. Here it is plain road of the same size.');
+  }
   const at = (f: number) => slots.map((v, i) => v + (slotsEnd[i] - v) * f);
   let frame = start(road.x, road.y, road.angleDeg), done = 0;
   return road.parts.map(([size, bend]: number[], i: number): Run => {
     const from = done / total, to = (done += lengths[i]) / total;
-    const run: Run = { frame, width, slots: at(from), slotsEnd: at(to), from, to, ...(bend ? { radius: size, bend } : { length: size }) };
+    const run: Run = { frame, width, slots: at(from), slotsEnd: at(to), from, to, ...(swap !== undefined && { swap: swap * total }), ...(bend ? { radius: size, bend } : { length: size }) };
     const turn = bend ? rad(Math.abs(bend)) : 0, side = bend > 0 ? -1 : 1;
     frame = within(frame, bend
       ? { x: size * Math.sin(turn), y: side * size * (1 - Math.cos(turn)), a: side * turn, flip: false }
       : { x: size, y: 0, a: 0, flip: false });
     return run;
   });
+}
+
+// How much of a road its slots take to change sides, 0 to 1; 0 for all of it,
+// and where they do not do it in the middle.
+function swapShare(routes: number[][][]) {
+  const spans = routes.map((r) => {
+    const first = r.findIndex((k) => Math.abs(k[1] - r[0][1]) > 0.01), last = r.findLastIndex((k) => Math.abs(k[1] - r.at(-1)![1]) > 0.01);
+    return [r[first - 1]?.[0], r[last + 1]?.[0]];
+  });
+  const [from, to] = spans[0];
+  const alike = spans.every(([a, b]) => Math.abs(a - from) < 1e-6 && Math.abs(b - to) < 1e-6);
+  return alike && to > from && to - from < 1 - 1e-6 && Math.abs(from + to - 1) < 1e-3 ? to - from : 0;
+}
+
+// A border of a Circuit layout: its edge at the road and its far edge, in points along it.
+// any: the parameters of a definition, checked here
+function borderOf(p: any, name: string, outer: Pose, z: [number, number]): CircuitBorder {
+  const curved = p.type === 'curve-border', w = p.widthMm;
+  need(finite(w, 10000) && w > 0);
+  if (curved) need(finite(p.innerRadiusMm, 10000) && p.innerRadiusMm > 0 && finite(p.angleDeg, 360) && p.angleDeg > 0);
+  else need(finite(p.lengthMm, 10000) && p.lengthMm > 0);
+  const inner = p.side === 'inner', radius = curved ? p.innerRadiusMm + (inner ? w : 0) : 0;
+  const length = curved ? radius * rad(p.angleDeg) : p.lengthMm, steps = Math.max(8, Math.min(400, Math.ceil(length / 2)));
+  const narrow = finite(p.narrowMm, 10000) && p.narrowMm > 0 ? Math.min(w, p.narrowMm) : 0;
+  const tapers = !curved && ['in', 'out'].includes(p.taper);
+  const at = Array.from({ length: steps + 1 }, (_, i) => i / steps);
+  // As wide as Circuit draws it: a quarter of a sine wave from its narrow end.
+  const width = at.map((t) => (tapers ? narrow + (w - narrow) * Math.sin((Math.PI / 2) * (p.taper === 'in' ? t : 1 - t)) : w));
+  // Its place in the piece's own coordinates, Y-up: v from the edge at the road, outwards.
+  const point = (t: number, v: number): Vec2 => {
+    if (!curved) return place(outer, [t * length, inner ? v - w : -v]);
+    const r = radius + (inner ? -v : v), a = t * rad(p.angleDeg);
+    return place(outer, [r * Math.sin(a), r * Math.cos(a)]);
+  };
+  return {
+    name, width, z, step: length / steps,
+    edge: at.map((t) => point(t, 0)), far: at.map((t) => point(t, w)),
+    tips: [tapers && !narrow && p.taper === 'in' ? length : 0, tapers && !narrow && p.taper === 'out' ? length : 0],
+  };
 }
 
 // any: the routed profile of a piece, checked by routedProfile()
@@ -451,11 +573,13 @@ function baseFor(p: any, notes: Set<string>): TrackParams {
 // any: a file of format slotforge.layout, checked here
 function readPieces(data: any, definitions: Map<string, any>): CircuitPieces {
   const sources: CircuitPieces['sources'] = [], keys = new Map<string, number>();
-  const placements: (CircuitPlacement & { level: boolean })[] = [];
+  const placements: (CircuitPlacement & { level: boolean })[] = [], borders: CircuitBorder[] = [];
+  // The roads a border can lie along: straights and corners, before they get a recipe of their own.
+  const roads: { name: string; params: TrackParams; plain?: TrackParams; pose: Pose; h: [number, number]; at: number }[] = [];
   const skipped = new Map<string, number>(), notes = new Set<string>();
-  const sourceFor = (name: string, track: LibraryTrack) => {
-    const key = JSON.stringify([name, track]);
-    if (!keys.has(key)) keys.set(key, sources.push({ name, track }) - 1);
+  const sourceFor = (name: string, track: LibraryTrack, more: Partial<CircuitSource> = {}) => {
+    const key = JSON.stringify([name, track, more]);
+    if (!keys.has(key)) keys.set(key, sources.push({ name, track, ...more }) - 1);
     return keys.get(key)!;
   };
   for (const piece of data.pieces) {
@@ -481,6 +605,10 @@ function readPieces(data: any, definitions: Map<string, any>): CircuitPieces {
       });
       continue;
     }
+    if (p?.type === 'straight-border' || p?.type === 'curve-border') {
+      borders.push(borderOf(p, name, outer, [z(0), z(1)]));
+      continue;
+    }
     const runs = runsOf(p, name, notes);
     if (!runs) {
       skipped.set(name, (skipped.get(name) ?? 0) + 1);
@@ -488,15 +616,45 @@ function readPieces(data: any, definitions: Map<string, any>): CircuitPieces {
     }
     const base = baseFor(p, notes);
     for (const run of runs) {
-      const { params, pose: own } = recipeOf(run, base), pose = within(outer, own);
+      const made = recipeOf(run, base);
+      if (!made) {
+        skipped.set(name, (skipped.get(name) ?? 0) + 1);
+        continue;
+      }
+      const { params, pose: own } = made, pose = within(outer, own);
       const a = p.laneAdjustment;
       if (a && !params.slotPosition) params.laneAdjustment = { version: 1, mode: a.mode, anchor: a.anchor, spacingMm: a.spacingMm };
       // A plain straight is its own mirror image, so it needs no mirrored print.
-      if (params.kind === 'straight' && !params.slotPosition) pose.flip = false;
+      if (params.kind === 'straight' && !params.slotPosition) {
+        if (pose.flip && params.special?.type === 'diamond') params.special.crossingAngle = 180 - params.special.crossingAngle!;
+        pose.flip = false;
+      }
       const h: [number, number] = [z(run.from), z(run.to)];
-      placements.push({ source: sourceFor(name, { params, sourceName: name }), pose, h, level: h[0] === h[1] });
+      if (params.special?.type === 'diamond') {
+        placements.push({ source: sourceFor(name, { params, sourceName: name }), pose, h, level: h[0] === h[1] });
+        continue;
+      }
+      const plain = params.special && { ...params, special: undefined };
+      if (plain) delete plain.special;
+      roads.push({ name, params, ...(plain && { plain }), pose, h, at: placements.length });
+      placements.push({ source: -1, pose, h, level: h[0] === h[1] });
     }
   }
+  const along = bordersAlong(borders, roads);
+  for (const note of along.notes) notes.add(note);
+  for (const { name } of along.left) skipped.set(name, (skipped.get(name) ?? 0) + 1);
+  roads.forEach(({ name, params, plain, at }, i) => {
+    const track = (p: TrackParams): LibraryTrack => ({ params: p, sourceName: name });
+    const own = along.roads[i], instead: CircuitInstead[] = [];
+    if (own) {
+      const { borderEnds, ...whole } = own.params;
+      const wide = { ...params, ...own.params };
+      if (borderEnds) instead.push({ track: track({ ...params, ...whole }), borders: own.mark, without: 'its borders run on to the end of the piece' });
+      instead.push({ track: track(params), without: 'it has no borders' });
+      if (plain) instead.push({ track: track(plain), without: 'it is plain road, without the crossover' });
+      placements[at].source = sourceFor(name, track(wide), { borders: own.mark, instead });
+    } else placements[at].source = sourceFor(name, track(params), plain ? { instead: [{ track: track(plain), without: 'it is plain road, without the crossover' }] } : {});
+  });
   settleHeights(placements, sources, notes);
   return {
     sources,
@@ -529,7 +687,7 @@ export function readCircuitFile(data: any): CircuitFile {
   need(isCircuitFile(data) && data.version === 1, 'This track file comes from another version of Circuit. Export it again from the latest Circuit.');
   need(Array.isArray(data.pieces) && Array.isArray(data.definitions));
   need(data.pieces.length, 'This Circuit file has no track in it.');
-  need(data.pieces.length <= MAX_PIECES && data.definitions.length <= MAX_PIECES, 'This Circuit file has more than 1,500 pieces.');
+  need(data.pieces.length <= MAX_PIECES && data.definitions.length <= MAX_PIECES, 'This Circuit file has more than 2,000 pieces.');
   const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 100) : 'Circuit track';
   const definitions = new Map<string, any>(data.definitions.map((d: any) => [d?.id, d]));
   const free = data.pieces.map((p: any) => definitions.get(p?.definitionId)).find((d: any) => d?.parameters?.type === 'freeform');

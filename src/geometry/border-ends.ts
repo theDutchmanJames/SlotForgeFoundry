@@ -37,7 +37,7 @@ export interface BorderEndPath {
 /** An end being shaped: its finish, which way it runs and how far, in stations and mm. */
 type Tip = Omit<BorderEnd, 'length'> & { dir: number; span: number; heel: number; length: number };
 
-export const borderEndShapes = ['rounded', 'tapered', 's-curve'];
+export const borderEndShapes = ['rounded', 'tapered', 's-curve', 'square'];
 const sideName = (side: string) =>
   side === 'outer' ? 'Outside border' : 'Inside border';
 
@@ -116,6 +116,8 @@ export function borderEndProfile<P extends BorderEndPath>(
           name +
           ' needs a positive border width for the selected finish.',
       );
+    // Cut square, a border stops at its full width: there is no tip to shape.
+    if (end.shape === 'square') continue;
     const length = w * (end.length === 'long' ? 2 : 1);
     const span = length / edgeLength,
       heel = end.at + dir * span;

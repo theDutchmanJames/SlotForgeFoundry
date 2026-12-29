@@ -6,9 +6,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { readCircuitFile } from '../src/circuit-file.ts';
 import { customTrackPlan } from '../src/custom-track.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
@@ -275,6 +276,55 @@ for (const name of ['closed-flowing-track', 'closed-routed-oval', 'closed-tablet
         assert.ok(Math.min(...drawn.lanes.map((line) => reach(xyOf(pose, q), line))) < 0.15);
     }
   });
+// Every road of every track system in Circuit's catalogue, with the borders
+// Circuit itself lays along it: turned, mirrored, and each on its own side.
+test('Circuit track file: borders Circuit lays along its own pieces come in on that side of them', { skip }, () => {
+  const F = require(join(circuitRoot, 'app', 'core.ts'));
+  // any: Circuit's own definitions and placed pieces
+  const packs: any[] = [];
+  runInNewContext(readFileSync(join(circuitRoot, 'app', 'catalogue.js'), 'utf8'), { window: { set TRACK_PACKS(v: any) { packs.push(...v); } } });
+  let bordered = 0, crossed = 0;
+  for (const pack of packs) {
+    const defs: Record<string, any> = Object.fromEntries(pack.pieces.map((d: any) => [d.id, { ...d, family: d.family ?? pack.id }]));
+    for (const d of Object.values(defs)) {
+      const p = d.parameters;
+      if (!['straight', 'curve'].includes(p.type) || p.slotless) continue;
+      const swaps = p.laneRoutes && p.laneRoutes[0].at(-1)[1] > p.laneRoutes[1].at(-1)[1];
+      for (const lie of [{ angle: 0, flip: false }, { angle: 200, flip: true }])
+        for (const sides of [['inner'], ['outer'], ['inner', 'outer']]) {
+          const road = { ...F.pose(d), x: 700, y: -300, ...lie };
+          const plan = F.planBorders([road], [road], defs, sides);
+          if (!plan.added.length && !(swaps && sides.length > 1)) continue;
+          const pieces = [road, ...plan.added];
+          const file = readCircuitFile({ format: 'slotforge.layout', version: 1, title: 't', pieces, definitions: [...new Set(pieces.map((q: any) => q.definitionId))].map((id) => defs[id as string]) });
+          assert.ok(file.kind === 'pieces');
+          assert.deepEqual(file.pieces.skipped, [], d.name);
+          assert.equal(file.pieces.placements.length, 1);
+          const { pose, source } = file.pieces.placements[0], own = file.pieces.sources[source].track.params;
+          if (swaps) {
+            crossed++;
+            assert.equal(own.special?.type, 'crossover', d.name);
+          }
+          const covered = new Set(plan.added.map((q: any) => {
+            // Which side of the road the middle of a border is on.
+            const [x, y, w, h] = F.bounds([q], defs), path = nativePath(own), at = [x + w / 2, -(y + h / 2)];
+            const off = (sign: number) => Math.min(...[0, 0.25, 0.5, 0.75, 1].map((t) => { const e = xyOf(pose, path.point(t, sign * (own.width / 2 + 30))); return Math.hypot(e[0] - at[0], e[1] - at[1]); }));
+            return off(1) < off(-1) ? 'outer' : 'inner';
+          }));
+          assert.equal(own.borderSide, covered.size === 2 ? 'both' : covered.size ? [...covered][0] : 'none', d.name);
+          if (!plan.added.length) continue;
+          bordered++;
+          // All along the road; Circuit sometimes picks an end border, which tapers away.
+          const tapers = plan.added.some((q: any) => defs[q.definitionId].parameters.taper && !defs[q.definitionId].parameters.narrowMm);
+          const cuts = Object.values(own.borderEnds ?? {}).flatMap((e: any) => [e.start, e.finish]).filter(Boolean);
+          assert.equal(cuts.length > 0, tapers, d.name);
+          assert.ok(cuts.every((e: any) => e.shape === 'rounded' && (e.at === 0 || e.at === 1)), d.name);
+          assert.ok(plan.added.some((q: any) => Math.abs(defs[q.definitionId].parameters.widthMm - own.borderApex) < 0.01), d.name);
+        }
+    }
+  }
+  assert.ok(bordered > 200 && crossed > 60, bordered + ' with borders, ' + crossed + ' crossovers');
+});
 for (const name of ['closed-freeform-circuit', 'l-table-with-squeeze'])
   test('Circuit DXF and track file of ' + name + ' both become road in two halves', { skip }, () => {
     const drawn = parseDrawing(cad().dxf(layout(name), everything), 'dxf');

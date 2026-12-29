@@ -47,6 +47,7 @@ export interface SpecialSettings {
   exitRadius?: number;
   detector?: string;
   sensorSize?: number;
+  swapLength?: number;
   stripLength?: number;
   pitOffset?: number;
   pitWhiteLine?: boolean;
@@ -127,6 +128,8 @@ type PackRules = Parameters<typeof turnoutDefaults>[1];
 export const SPECIAL_PIECES = Object.freeze([
   ['hairpin', 'Double-crossover hairpin'],
   ['r0Crossover', 'R0 Crossover'],
+  ['crossover', 'Lane crossover'],
+  ['curvedCrossover', 'Lane crossover in a corner'],
   ['pit', 'Single-lane pit'],
   ['curvedPitLane', 'Pit lane in a curve'],
   ['pitEntry', 'Pit entry'],
@@ -174,6 +177,8 @@ const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Part
   // The road is made a curve in specialTrackParams.
   curvedLaneChange: { type: 'laneChange', settings: () => ({}) },
   hairpinLaneChange: { type: 'laneChange', settings: () => ({}) },
+  // The road is made a curve in specialTrackParams.
+  curvedCrossover: { type: 'crossover', settings: () => ({}) },
   // Both lanes cross at once, in an X: worked from under the baseboard,
   // since a motor under the road needs a much longer crossing there.
   crossLaneChange: { type: 'laneChange', settings: () => ({ changeLayout: 'cross', motorMount: false, driveBelow: true }) },
@@ -209,6 +214,7 @@ export function specialDefaults(type: string, p: TrackParams, rules?: PackRules)
     case 'hairpin':
       return { type, crossingAt: 0.25, isolation: 2 };
     case 'r0Crossover':
+    case 'crossover':
       return { type, isolation: 2 };
     case 'pit':
       return {
@@ -276,6 +282,18 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
   if (type === 'hairpin' || type === 'duel') {
     p.radius = Math.max(type === 'hairpin' ? 330 : 460, 1.65 * p.width);
     p.angle = type === 'hairpin' ? 180 : 112;
+  } else if (type === 'crossover') {
+    // Long enough for the lanes to cross at about 45 degrees: a whole number
+    // of the pack's own straights, so it takes their place in a layout.
+    const need = 3.5 * p.laneSpacing;
+    if (shelfType === 'curvedCrossover') {
+      const radius = (Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200) + 1.5 * p.width;
+      const step = Number.isFinite(rules?.angle) && rules!.angle >= 1 ? rules!.angle : 15;
+      Object.assign(p, { kind: 'curve', radius, angle: Math.min(180, Math.ceil((need / radius) * (180 / Math.PI) / step - 1e-9) * step) });
+    } else {
+      const step = base.kind === 'straight' && !base.special && base.length >= 20 ? base.length : 50;
+      p.length = Math.ceil(need / step - 1e-9) * step;
+    }
   } else if (type === 'chicane') p.length = Math.max(1200, 5 * p.width);
   else if (shelfType === 'joker') p.length = Math.max(900, 4.5 * p.width);
   else if (type === 'pit') {
@@ -409,8 +427,8 @@ export function validateSpecialType(p: TrackParams) {
   if (p.special === undefined) return;
   if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special!.type))
     throw Error('This track contains an unknown special piece.');
-  // A lane change or a pit lane can be on a straight or on a curve.
-  if (p.kind !== specialKind(p.special.type) && !(['laneChange', 'pit'].includes(p.special.type) && p.kind === 'curve'))
+  // A lane change, a lane crossover or a pit lane can be on a straight or on a curve.
+  if (p.kind !== specialKind(p.special.type) && !(['laneChange', 'crossover', 'pit'].includes(p.special.type) && p.kind === 'curve'))
     throw Error('The stored road geometry does not match this special piece.');
   if (p.special.type === 'pit' && p.special.turnoutPosition !== undefined &&
       !['main', 'pit'].includes(p.special.turnoutPosition))
@@ -488,9 +506,10 @@ export function specialAssemblyNotes(p: SpecialPiece) {
     case 'diamond':
     case 'hairpin':
     case 'r0Crossover':
+    case 'crossover':
       return [
         'Follow each guide slot through the crossing. Stop the braid at every insulating land and reconnect matching ends of the same conductor underneath with insulated wire.',
-        ...((p.special.type === 'hairpin' || p.special.type === 'r0Crossover') && p.braidWidth > 0
+        ...(p.special.type !== 'diamond' && p.braidWidth > 0
           ? [
               'Use wire up to ' +
                 hairpinWireProfile(p).maxDiameter +

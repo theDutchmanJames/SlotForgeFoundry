@@ -54,6 +54,13 @@ for (const joint of ['tabs', 'clips', 'both'])
       assert.ok(full.volume > volume);
     });
 
+test('a border that stops partway, cut square, is part of the one piece', () => {
+  const ends = { outer: { start: { shape: 'square', length: 'short', at: 0.25 }, finish: { shape: 'square', length: 'short', at: 0.75 } } };
+  const plain = check('without', laid([piece(0), piece(0)])), s = piece(0, { borderSide: 'outer', borderEntry: 40, borderApex: 40, borderExit: 40, borderEnds: ends });
+  const with2 = check('with', laid([s, s]));
+  assert.ok(Math.abs(with2.box.max[1] - with2.box.min[1] - (plain.box.max[1] - plain.box.min[1]) - 40) < 0.01);
+});
+
 test('a closed circuit joins up all the way round, on its own size', () => {
   const s = piece(0), c = piece(5, { angle: 90, borderSide: 'both' }), l = laid([s, c, c, s, c, c]);
   assert.equal(endsOf(l.layout, l.defs).open.length, 0);

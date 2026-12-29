@@ -13,7 +13,7 @@ export interface HairpinPath {
   protectedStations: [number, number][];
   measuredLanes: FeedLane[];
   sites: [number, number][][];
-  /** Where the lanes cross: twice on a hairpin, once on the R0 Crossover. */
+  /** Where the lanes cross: twice on a hairpin, once on the other crossovers. */
   crossings: number[];
 }
 
@@ -24,7 +24,7 @@ export function insulatedHairpinShelves(work: SolidWorkshop, p: HairpinPiece, pa
         throw Error(
           'Road seam ' +
             i +
-            ' passes through a hairpin crossover or its braid terminals. Choose a different road segment count, move the crossing, or use Fit to plate.',
+            ' passes through the crossing of the lanes or its braid terminals. Choose a different road segment count, move the crossing, or use Fit to plate.',
         );
     }
   }
@@ -69,7 +69,7 @@ export function hairpinFeeds(work: SolidWorkshop, p: HairpinPiece, path: Hairpin
   const wires = hairpinWireProfile(p);
   if (wires.maxDiameter < 0.3)
     throw Error(
-      'The hairpin needs room under the guide floor for two insulated jumper wires. Increase track height or braid width, or reduce guide depth.',
+      'The crossing needs room under the guide floor for two insulated jumper wires. Increase track height or braid width, or reduce guide depth.',
     );
   path.measuredLanes.forEach((lane, i) => {
     const feedLength = p.braidFeedLength;
@@ -82,7 +82,7 @@ export function hairpinFeeds(work: SolidWorkshop, p: HairpinPiece, path: Hairpin
       )
     )
       throw Error(
-        'A manual braid pass-through falls in an insulated hairpin crossing. Move it along the powered part of the lane.',
+        'A manual braid pass-through falls in the insulated crossing. Move it along the powered part of the lane.',
       );
     const braidFeedStations = path.sites[i].flatMap(([a, b]) => [
       a - half,
@@ -117,7 +117,7 @@ export function hairpinFeeds(work: SolidWorkshop, p: HairpinPiece, path: Hairpin
         ]);
         if (work.own(trench.subtract(road.section)).area() > 0.00001)
           throw Error(
-            'A hairpin wire channel reaches a road seam. Move the crossing or choose a different road segment count.',
+            'A wire channel of the crossing reaches a road seam. Move the crossing or choose a different road segment count.',
           );
         road.cuts.push(
           work.prism(trench, -1, i === 0 ? wires.deep : wires.shallow),

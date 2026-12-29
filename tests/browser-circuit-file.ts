@@ -41,6 +41,25 @@ const oval = wrap('Oval', [
   ...[180, 240, 300].map((a, i) => piece('c', 0, 380, a, 7 + i)),
   piece('b', 0, -40, 0, 10),
 ]);
+// A Policar oval: a crossover on one straight, borders in some places only.
+const wide = { laneCount: 2, laneSpacingMm: 90, widthMm: 179 };
+const policar = wrap('Policar', [
+  { id: 'x', name: 'Analogue crossover · 358 mm', parameters: { type: 'straight', lengthMm: 358, ...wide, laneRoutes: [[[0, 44.5], [1, 134.5]], [[0, 134.5], [1, 44.5]]] } },
+  { id: 's', name: 'Two-lane straight · 358 mm', parameters: { type: 'straight', lengthMm: 358, ...wide } },
+  { id: 'c', name: 'R1 curve · 45°', parameters: { type: 'curve', innerRadiusMm: 89.5, angleDeg: 45, ...wide } },
+  { id: 'b', name: 'Straight border · 179 mm', parameters: { type: 'straight-border', lengthMm: 179, widthMm: 60, side: 'outer' } },
+  { id: 'e', name: 'End border · left', parameters: { type: 'straight-border', lengthMm: 90, widthMm: 60, side: 'outer', taper: 'out' } },
+  { id: 'o', name: 'R1 outer border · 22.5°', parameters: { type: 'curve-border', innerRadiusMm: 268.5, widthMm: 60, angleDeg: 22.5, side: 'outer' } },
+], [
+  piece('x', 0, 0, 0, 0),
+  ...[0, 45, 90, 135].map((a, i) => piece('c', 358, 268.5, a, 1 + i)),
+  piece('s', 358, 537, 180, 5),
+  ...[180, 225, 270, 315].map((a, i) => piece('c', 0, 268.5, a, 6 + i)),
+  // Round the right-hand corner, and tapering out along the first half of the straight behind it.
+  ...[0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5].map((a, i) => piece('o', 358, 268.5, a, 20 + i)),
+  { ...piece('b', 358, 537, 180, 40), flip: true },
+  { ...piece('e', 179, 537, 180, 41), flip: true },
+]);
 const choose = async (click: () => Promise<unknown>, file: Parameters<FileChooser['setFiles']>[0]) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), click()]);
   // What the file window shows: a file type missing here stays hidden from the user.
@@ -49,7 +68,7 @@ const choose = async (click: () => Promise<unknown>, file: Parameters<FileChoose
   await chooser.setFiles(file);
 };
 try {
-  await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
+  await page.goto(new URL((process.env.SLOT_FORGE_PAGE ?? '../dist/index.html') + '?ui-test#track', import.meta.url).href);
   await idle();
   const home = () => page.locator('[data-action="mode-home"], [data-action="home"]').first().click();
   await home();
@@ -83,9 +102,22 @@ try {
   await panel.locator('.pl-message').filter({ hasText: 'Opened' }).waitFor();
   await planIdle();
   const said = (await panel.locator('.pl-message').textContent())!;
-  assert.match(said, /Opened “Oval” from Circuit: 10 pieces\. Left out: Border\./);
+  assert.match(said, /Opened “Oval” from Circuit: 10 pieces, 1 with borders\.$/);
   await shot('4-planner');
   assert.match((await panel.textContent())!, /Closed loop/);
+  await home();
+  await choose(() => tile.click(), policar);
+  await panel.locator('.pl-message').filter({ hasText: 'Policar' }).waitFor();
+  await planIdle();
+  const beardy = (await panel.locator('.pl-message').textContent())!;
+  console.log('Policar:', beardy);
+  await shot('5-policar');
+  assert.match(beardy, /Opened “Policar” from Circuit: 10 pieces, 5 with borders\.$/);
+  assert.match((await panel.textContent())!, /Closed loop/);
+  await home();
+  await choose(() => tile.click(), oval);
+  await panel.locator('.pl-message').filter({ hasText: 'Oval' }).waitFor();
+  await planIdle();
   // The layout that was open is one Undo away.
   await choose(() => page.locator('[data-action="open"]').first().click(), { ...oval, name: 'Second.slotforge.json', buffer: Buffer.from(oval.buffer.toString().replace('"title":"Oval"', '"title":"Second"')) });
   await panel.locator('.pl-message').filter({ hasText: 'Second' }).waitFor();

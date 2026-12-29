@@ -36,7 +36,7 @@ const p = {
 };
 
 test('the three printable profiles use the local width for Short and Long and reverse at the entry', () => {
-  for (const shape of borderEndShapes) {
+  for (const shape of borderEndShapes.filter((s) => s !== 'square')) {
     for (const length of ['short', 'long']) {
       const params = {
         ...p,
@@ -60,6 +60,37 @@ test('the three printable profiles use the local width for Short and Long and re
         assert.ok(width > 0 && width <= 36);
       }
       assert.deepEqual(outer.path.borderSeams, [0, 0.4, 0.8]);
+    }
+  }
+});
+
+test('a border cut square stops partway along the road at its full width', () => {
+  for (const paint of [{}, { whiteLineBorder: 'both', whiteLineRoad: 'both', kerbEdge: 'both', kerbGroove: true, kerbLength: 3 }]) {
+    const params = {
+      ...p,
+      ...paint,
+      borderEnds: { outer: { start: end('square', 'short', 0.25), finish: end('square', 'long', 0.75) }, inner: { finish: end('square', 'short', 0.5) } },
+      borderMount: 'clips',
+      borderJoint: 'clips',
+      clipType: 'carrera-retained',
+    };
+    const profile = borderEndProfile(nativePath(params), params, 'outer');
+    assert.deepEqual([profile.widthAt(0.249), profile.widthAt(0.25), profile.widthAt(0.75), profile.widthAt(0.751)], [0, 36, 36, 0]);
+    assert.deepEqual(profile.path.borderStock, [0.25, 0.75]);
+    const parts = buildTrack(wasm, params);
+    try {
+      const boxes = parts.filter((part) => /^border-outer/.test(part.id!)).map((part) => part.solid.boundingBox());
+      assert.ok(Math.abs(Math.min(...boxes.map((b) => b.min[0])) + p.length / 4) < 1e-3);
+      assert.ok(Math.abs(Math.max(...boxes.map((b) => b.max[0])) - p.length / 4) < 1e-3);
+      // The cut is square over the whole width: a full block of border.
+      const first = parts.find((part) => part.id === 'border-outer-1')!.solid.slice(p.height / 2).toPolygons().flat();
+      const cut = first.filter(([x]) => Math.abs(x + p.length / 4) < 1e-3).map(([, y]) => y);
+      assert.ok(Math.max(...cut) - Math.min(...cut) > 30, 'square over ' + (Math.max(...cut) - Math.min(...cut)) + ' mm');
+      // No hardware sticks out of an end that nothing joins.
+      assert.ok(!parts.some((part) => /^end-clip-outer-(0|2)$/.test(part.id!)));
+      for (const part of parts) assert.equal(part.solid.status(), 'NoError');
+    } finally {
+      parts.forEach((part) => part.solid.delete());
     }
   }
 });

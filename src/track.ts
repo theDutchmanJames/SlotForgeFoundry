@@ -1602,7 +1602,7 @@ export function chooseSegmentation(wasm: Wasm, params: TrackParams, plan: Import
   if (p.kind === 'straight' && special !== 'diamond' &&
       (role === 'road' || !special && !p.borderEnds) && diagonal > 0)
     first = Math.max(first, Math.ceil(p.length / diagonal));
-  if (p.kind === 'curve' && role === 'road' && (!special || special === 'hairpin' || special === 'r0Crossover') && diagonal > 0) {
+  if (p.kind === 'curve' && role === 'road' && (!special || special === 'hairpin' || special === 'r0Crossover' || special === 'crossover') && diagonal > 0) {
     // Even the chord across the outer road edge has to fit the diagonal.
     // Allow for the maximum sag at each end on a subdivided print segment.
     const ratio = (diagonal + 0.05 + 1e-6) / (2 * p.radius + p.width);

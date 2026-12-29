@@ -3133,21 +3133,36 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const next: PlannerLayout = { ...newLayout(), name },
       skipped = [...pieces.skipped],
       counts: number[] = [];
-    for (const [i, { name: title, track }] of pieces.sources.entries()) {
+    const lost = new Map<string, string>();
+    for (const [i, { name: title, track, borders, instead = [] }] of pieces.sources.entries()) {
       message('Fitting “' + title + '” to the print plate, ' + (i + 1) + ' of ' + pieces.sources.length + '…');
       try {
-        const piece = await build(track, true);
-        next.sources['s' + (i + 1)] = { name: title, track: piece.track };
-        counts[i] = piece.sections.length;
+        let made: { piece: BuiltPiece; borders?: BorderMark } | undefined, why = '';
+        // A piece that cannot be made with its borders or its crossover still gets its road.
+        for (const { without, ...own } of [{ track, borders, without: '' }, ...instead]) {
+          try {
+            made = { piece: await build(own.track, true), borders: own.borders };
+            if (without) lost.set(title, '“' + title + '”: ' + without + '. ' + why);
+            break;
+          } catch (err) {
+            if (/cancelled|timed out|worker/i.test((err as Error).message)) throw err;
+            why ||= (err as Error).message;
+          }
+        }
+        if (!made) throw Error(why);
+        next.sources['s' + (i + 1)] = { name: title, track: made.piece.track, ...(made.borders && { borders: made.borders }) };
+        counts[i] = made.piece.sections.length;
       } catch (err) {
         skipped.push({ name: title + ': ' + (err as Error).message.replace(/\.$/, ''), count: pieces.placements.filter((p) => p.source === i).length });
       }
     }
-    let placed = 0;
+    let placed = 0,
+      bordered = 0;
     for (const { source, pose, h } of pieces.placements) {
       const count = counts[source];
       if (!count) continue;
       placed++;
+      if (next.sources['s' + (source + 1)].borders) bordered++;
       for (let index = 0; index < count; index++) {
         const at = (k: number) => Number((h[0] + ((h[1] - h[0]) * k) / count).toFixed(4));
         const lift: [number, number] = [at(index), at(index + 1)];
@@ -3170,9 +3185,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     render();
     message(
       [
-        'Opened “' + name + '” from Circuit: ' + placed + (placed === 1 ? ' piece.' : ' pieces.'),
+        'Opened “' + name + '” from Circuit: ' + placed + (placed === 1 ? ' piece' : ' pieces') + (bordered ? ', ' + bordered + ' with borders.' : '.'),
         skipped.length ? 'Left out: ' + skippedText(skipped) + '.' : '',
         bare ? 'Its raised pieces have no supports yet.' : '',
+        ...lost.values(),
         ...pieces.notes,
       ]
         .filter(Boolean)

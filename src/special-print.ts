@@ -5,7 +5,7 @@ import {
   specialPreview,
   specialPieceName,
 } from './special-pieces.ts';
-import { racingPath } from './special-racing.ts';
+import { isCrossover, racingPath } from './special-racing.ts';
 import {
   diamondLayout,
   pitLayout,
@@ -50,7 +50,7 @@ export function crossingCoupon(wasm: Wasm, params: SpecialPiece) {
   const work = new SolidWorkshop(wasm);
   try {
     let ends: number[][];
-    if (p.special?.type === 'hairpin' || p.special?.type === 'r0Crossover') {
+    if (isCrossover(p.special?.type)) {
       const path = racingPath(p as RacingPiece);
       ends = path.measuredLanes!.flatMap((lane, i) =>
         path.sites![i][0].map((t) => lane.at(t)),
@@ -66,7 +66,7 @@ export function crossingCoupon(wasm: Wasm, params: SpecialPiece) {
       );
     } else
       throw Error(
-        'Choose a crossover hairpin or flat diamond to print a crossing test.',
+        'Choose a crossover, a crossover hairpin or a flat diamond to print a crossing test.',
       );
     const margin =
       8 + p.slotWidth / 2 + braidSpan(p) + p.braidFeedLength;
@@ -208,7 +208,7 @@ export function wiringDiagram(p: SpecialPiece) {
           railLine(side, [at(start), at(p.length / 2)], id);
         }
   }
-  if ((type === 'hairpin' || type === 'r0Crossover') && p.braidWidth > 0) {
+  if (isCrossover(type) && p.braidWidth > 0) {
     const path = racingPath(p as RacingPiece);
     const offset = p.slotWidth / 2 + p.braidGap + p.braidWidth / 2;
     for (const [index, lane] of path.measuredLanes!.entries()) {
@@ -315,7 +315,7 @@ export function wiringDiagram(p: SpecialPiece) {
     : '';
   header.push(
     '<text x="20" y="474" font-size="14">' + note + '</text>',
-    ['pit', 'hairpin', 'r0Crossover', 'diamond', 'turnout', 'laneChange'].includes(type) && p.braidWidth > 0
+    ['pit', 'hairpin', 'r0Crossover', 'crossover', 'diamond', 'turnout', 'laneChange'].includes(type) && p.braidWidth > 0
       ? '<text x="20" y="496" font-size="13"><tspan fill="#076474">Teal · left braid</tspan>   |   <tspan fill="#ad511d">Copper · right braid</tspan>   |   Dashed · underside wiring</text>' + pitLegend + '</svg>'
       : '<text x="20" y="497" font-size="13">Keep the left and right conductors of each route distinct. See Assembly notes.txt.</text></svg>',
   );

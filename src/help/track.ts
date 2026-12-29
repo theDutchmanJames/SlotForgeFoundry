@@ -108,7 +108,7 @@ export default [
     body: `<ul class="help-list">
       <li>Choose the side: outside, inside, both or none.</li>
       <li>Drag the handles in the drawing, or type the numbers: the width at the start and the end, and the widest point in between.</li>
-      <li><b>Ends</b> finish a border where the next piece has none. They can be rounded, tapered or an S-curve.</li>
+      <li><b>Ends</b> finish a border where the next piece has none. They can be rounded, tapered or an S-curve, or stop partway with a square cut.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> a sliding tail needs the most room on the outside of a corner and just after it. Carry the outside border on over part of the next straight, then end it there.</p>`,
   },
@@ -205,11 +205,12 @@ export default [
     id: 'special-pieces',
     title: 'Special pieces',
     note: 'Crossings, hairpins, pit lanes, turnouts, chicanes and timing straights, made to match your pack.',
-    words: 'hairpin r0 crossover diamond crossing pit lane turnout duel chicane bus stop timing sensor jumper',
+    words: 'hairpin r0 crossover lane swap changeover criss-cross diamond crossing pit lane turnout duel chicane bus stop timing sensor jumper',
     related: ['digital-pieces', 'track-shape', 'planner'],
     body: `<p>Open a pack in Track Set and choose one in the left column. It takes the road, slot and braid from the pack.</p>
     <ul class="help-list">
       <li>The <b>R0 Crossover</b> and the double-crossover hairpin turn the cars round and swap their lanes.</li>
+      <li>The <b>Lane crossover</b>, on a straight or in a corner, changes the sides of two lanes, so every car drives both and both lanes become equally long. <b>Length of the crossing</b> sets how steeply they cross.</li>
       <li>A diamond crossing lets two roads cross on the flat.</li>
       <li>A single-lane pit has a flipper that sends a car into the pit lane.</li>
       <li>A turnout, for single-lane packs, splits one lane into two or joins two into one.</li>

@@ -45,7 +45,7 @@ export const PIECE_GROUPS: readonly { id: string; title: string; text: string; c
   },
   {
     id: 'cross', title: 'Crossings and chicanes', text: 'Pieces that upset the rhythm.',
-    cards: [special('diamond', 'Two roads cross at one level.'), special('chicane', 'A quick left and right.')],
+    cards: [special('crossover', 'The two lanes change sides.'), special('curvedCrossover', 'The lanes change sides in a bend.'), special('diamond', 'Two roads cross at one level.'), special('chicane', 'A quick left and right.')],
   },
   { id: 'timing', title: 'Timing', text: 'For lap counting.', cards: [special('timing', 'Room for lap sensors under the slots.')] },
   {

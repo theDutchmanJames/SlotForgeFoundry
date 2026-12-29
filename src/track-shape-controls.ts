@@ -63,7 +63,7 @@ export function borderRunLength(track: ShapeTrack, side: string) {
   // control is measured as a percentage of each arm's own edge.
   if (p.special?.type === 'diamond') return 100;
   if (p.special?.type === 'pit') return pitOnRoad(p as unknown as JunctionPiece).path.edgeLength(sign);
-  if (['chicane','duel','hairpin','r0Crossover'].includes(p.special?.type as string)) {
+  if (['chicane','duel','hairpin','r0Crossover','crossover'].includes(p.special?.type as string)) {
     if (!racingLengths.has(p)) {
       const path = nativePath(p);
       racingLengths.set(p,{ inner: path.edgeLength!(-1), outer: path.edgeLength!(1) }); // a racing path has edgeLength
@@ -94,6 +94,7 @@ const shapeChoices: [string, string][] = [
   ['rounded', 'Rounded'],
   ['tapered', 'Tapered'],
   ['s-curve', 'S-curve'],
+  ['square', 'Stops here, cut square'],
 ];
 export const endFieldKey = (side: string, end: string) =>
   side + (end === 'start' ? 'Start' : 'Finish');
@@ -129,7 +130,7 @@ export function borderEndControls(track: ShapeTrack, activeSide: string) {
             ]) +
             field(
               key + 'Distance',
-              diamond ? 'Tip along each arm' : 'Tip from start',
+              diamond ? 'Tip along each arm' : 'Stops at, from the start',
               Number((at * total).toFixed(6)),
               diamond ? '%' : 'mm',
               { min: 0, max: Math.ceil(total * 1e6) / 1e6 },

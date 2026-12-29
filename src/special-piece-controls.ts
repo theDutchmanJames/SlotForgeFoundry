@@ -1,6 +1,6 @@
 import { check, choice, esc, field, fmt } from './ui.ts';
 import { islandRuns, specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
-import { r0CrossingAngle, r0Segments, type RacingPiece } from './special-racing.ts';
+import { r0CrossingAngle, r0Segments, swapAngle, swapLengthOf, swapRoad, type RacingPiece } from './special-racing.ts';
 import {
   TURNOUT_LIMITS,
   TURNOUT_MODE_HINTS,
@@ -39,6 +39,8 @@ const descriptions = {
     'Both slots cross twice and return to their original side. Each driver keeps a separate electrical circuit.',
   r0Crossover:
     'Half a turn on one filled half disc, both ends on its straight edge. Each lane is a half circle of the lane radius, so both lanes are exactly as long; they cross once at the top and leave on the other side.',
+  crossover:
+    'The two lanes change sides, so every car drives both lanes and both lanes become equally long over a lap. Each driver keeps a separate electrical circuit.',
   duel: 'Two fixed racing lines take different apexes and rejoin the pack at its usual lane spacing.',
   chicane:
     'The road steps sideways and returns to its starting line. Use a smaller radius for a sharper turn, or give the exit more room to flow.',
@@ -254,7 +256,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
           'Sweep angle',
           p.angle,
           '°',
-          s.type === 'hairpin' ? { min: 45, max: 210 } : s.type === 'laneChange' || s.type === 'pit' ? { min: 1, max: 180 } : { min: 70, max: 145 },
+          s.type === 'hairpin' ? { min: 45, max: 210 } : s.type === 'laneChange' || s.type === 'pit' ? { min: 1, max: 180 } : s.type === 'crossover' ? { min: 10, max: 180 } : { min: 70, max: 145 },
         )
       : mm(
           'spLength',
@@ -301,7 +303,11 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       min: 55,
       max: 125,
     });
-  if (s.type === 'hairpin' || s.type === 'r0Crossover' || s.type === 'diamond')
+  if (s.type === 'crossover')
+    body += mm('spSwapLength', 'Length of the crossing', Number(swapLengthOf(p as RacingPiece).toFixed(3)), 20) +
+      '<p class="hint">The lanes change sides over this much road, in the middle of the piece. Shorter crosses more steeply, and cars have to slow down more.' +
+      (creating ? '' : ' Now they cross at ' + Math.round(swapAngle(p as RacingPiece)) + '°.') + '</p>';
+  if (s.type === 'hairpin' || s.type === 'r0Crossover' || s.type === 'crossover' || s.type === 'diamond')
     body += mm(
       'spIsolation',
       'Braid isolation clearance',
@@ -558,6 +564,7 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'pitContactMode',
     'pitContactLength',
     'isolation',
+    'swapLength',
     'crossingAngle',
     'apex',
     'crossingAt',
@@ -582,6 +589,11 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     // lane transition is chosen to fit.
     if ((k === 'braidStart' || k === 'braidEnd' || k === 'pitTransition') && (value === '' || value === null || value === undefined || Number.isNaN(value))) {
       delete (s as Record<string, unknown>)[k];
+      continue;
+    }
+    // A crossing as long as its road stays so when the road changes length.
+    if (k === 'swapLength' && (!Number.isFinite(value) || value >= swapRoad(p) - 0.01)) {
+      delete s.swapLength;
       continue;
     }
     // A user can switch a motor off halfway through editing a measurement.

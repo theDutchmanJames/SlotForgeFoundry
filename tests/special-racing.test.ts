@@ -256,7 +256,7 @@ test('each hairpin crossover keeps its guide and separates both braid shelves wi
   });
   assert.throws(
     () => buildTrack(wasm, { ...p, segments: 4 }),
-    /seam 1 passes through a hairpin crossover/,
+    /seam 1 passes through the crossing of the lanes/,
   );
 });
 

@@ -19,6 +19,8 @@ test('the outline test never asks for more road segments than building every cou
     ...pack.pieces.filter((p) => /corner|Full straight/.test(p.name)).map((p) => [p.name, p.track.params] as [string, TrackParams]),
     ['Long straight', { ...defaultTrack(), length: 700 }],
     ['R0 Crossover', specialTrackParams('r0Crossover', { ...defaultTrack(), width: 140, laneSpacing: 65 })],
+    ['Lane crossover', specialTrackParams('crossover', { ...defaultTrack(), width: 140, laneSpacing: 65 })],
+    ['Lane crossover in a corner', specialTrackParams('curvedCrossover', { ...defaultTrack(), width: 140, laneSpacing: 65 })],
   ];
   for (const plate of [{ width: 180, depth: 180, margin: 0 }, { width: 250, depth: 210, margin: 3 }]) {
     for (const [name, params] of pieces) {
