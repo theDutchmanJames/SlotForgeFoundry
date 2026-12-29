@@ -67,12 +67,27 @@ try {
   await page.waitForTimeout(1500);
   await shot('0-stone-solid');
   await press('plan');
+  // Wood and steel bring their own pillars and show what belongs to them.
+  for (const [truss, pillar] of [['wood', 'timber'], ['iron', 'steel']] as const) {
+    await field('brTruss').selectOption(truss);
+    assert.deepEqual([await field('brPillar').inputValue(), await field('brEvery').inputValue(), await field('brSize').inputValue()], [pillar, '2', '20']);
+    assert.deepEqual([await field('brStone').isVisible(), await field('brBrace').isVisible(), await field('brJoint').isVisible()], [false, true, truss === 'wood']);
+    await press('apply');
+    assert.equal(await field('brTruss').inputValue(), truss);
+    assert.equal(await field('brPillar').inputValue(), pillar);
+    await press('solid');
+    await page.waitForTimeout(1500);
+    await shot('0-' + truss);
+    await press('plan');
+  }
   await field('brTruss').selectOption('timber');
   assert.deepEqual([await field('brPillar').inputValue(), await field('brEvery').inputValue(), await field('brSize').inputValue()], ['steel', '2', '14']);
   assert.equal(await field('brStone').isVisible(), false);
-  await field('brEvery').fill('1');
   await press('apply');
-  assert.notEqual(await parts(), many);
+  const fewer = await parts();
+  await field('brEvery').selectOption('1');
+  await press('apply');
+  assert.ok((await parts()) > fewer, 'a pillar under every connection');
   assert.equal(await field('brTruss').inputValue(), 'timber');
   await shot('1-plan');
   await press('solid');
@@ -80,7 +95,10 @@ try {
   await shot('2-solid');
   await press('plan');
   await press('undo');
-  assert.equal(await field('brTruss').inputValue(), 'stone');
+  assert.equal(await field('brEvery').inputValue(), '2');
+  await press('undo');
+  assert.equal(await field('brTruss').inputValue(), 'iron');
+  await press('redo');
   await press('redo');
   await press('bridge-turn');
   await press('bridge-off');

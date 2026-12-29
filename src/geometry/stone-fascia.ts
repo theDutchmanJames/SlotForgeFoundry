@@ -6,6 +6,8 @@
 // Drawn as it stands, u along the road on the plan and z up: the rows of stone
 // and the arches are level and the legs upright, however much the road climbs.
 import { rect } from './plain-shapes.ts';
+import { frameNodes, framePlates, frameWidths, straightened, type FrameStyle } from './bridge-frame.ts';
+import { plateOf, type Layer } from './plate-layers.ts';
 import type { Tools } from './plain-kind.ts';
 import type { CrossSection, Manifold, Ring, Vec2 } from '../types.ts';
 
@@ -29,13 +31,16 @@ export interface FasciaSettings {
   stones: number;
   /** Depth of the joints, mm. */
   joint: number;
+  /** Braces of a wooden or a steel face. */
+  brace: string;
 }
-export const FASCIA_DEFAULTS: Readonly<FasciaSettings> = Object.freeze({ face: 2, arch: 'round', crown: 12, parapet: 8, stone: 'ashlar', stones: 100, joint: 0.6 });
+export const FASCIA_DEFAULTS: Readonly<FasciaSettings> = Object.freeze({ face: 2, arch: 'round', crown: 12, parapet: 8, stone: 'ashlar', stones: 100, joint: 0.6, brace: 'cross' });
 export const FASCIA_LIMITS = Object.freeze({
   face: [1.2, 6, 'The thickness of the stone face', ' mm'], crown: [5, 80, 'The stone above an arch', ' mm'], parapet: [0, 30, 'The wall above the road', ' mm'],
   stones: [50, 200, 'The size of the stones', ' %'], joint: [0.3, 1.5, 'The depth of the joints', ' mm'],
 } as const);
 export const ARCH_KINDS = Object.freeze([['round', 'Round'], ['flat', 'Low and wide'], ['pointed', 'Pointed']] as const);
+export const BRACE_KINDS = Object.freeze([['cross', 'Crosses'], ['single', 'Single diagonals'], ['none', 'None']] as const);
 export const STONE_KINDS = Object.freeze([['ashlar', 'Dressed blocks'], ['rubble', 'Rough stones'], ['brick', 'Bricks']] as const);
 
 export interface FasciaRun {
@@ -142,7 +147,7 @@ function stonesOver(kind: string, [u0, u1]: readonly [number, number], [z0, z1]:
 }
 
 /** The plates of one side, as they lie: u, z, and the stones up. The other side is their mirror image. */
-export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: { width: number; depth: number; margin?: number }): { plates: FasciaPart[]; joiners: FasciaPart[] } {
+export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: { width: number; depth: number; margin?: number }, style: 'stone' | FrameStyle = 'stone'): { plates: FasciaPart[]; joiners: FasciaPart[] } {
   const { own, wasm } = T, { length: L, under, slope, legs, wide } = run, sec = hypot(1, slope), k = t.stones / 100, gap = min(0.6, 0.5 + 0.1 * k);
   const flat = (rings: Ring[]): CrossSection => (rings.length ? own(new wasm.CrossSection(rings.map(turned), 'NonZero')) : none()), none = (): CrossSection => { const s = own(new wasm.CrossSection([rect(0, 0, 1, 1)], 'NonZero')); return own(s.subtract(s)); };
   const and = (a: CrossSection, b: CrossSection) => own(a.intersect(b)), less = (a: CrossSection, b: CrossSection) => own(a.subtract(b)), both = (list: CrossSection[]) => (list.length ? own(wasm.CrossSection.union(list)) : none()), grow = (a: CrossSection, by: number) => own(a.offset(by, 'Miter'));
@@ -153,7 +158,8 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
 
   // ---- legs, arches and the outline ----
   const leg = legs.map(({ at, first, last }) => ({ a: first ? 0 : at - wide / 2, b: last ? L : at + wide / 2, first, last }));
-  const arches: (Arch | null)[] = leg.slice(1).map((q, i) => archBetween(leg[i].b, q.a, roof, slope, t.arch)), holes: Ring[] = arches.flatMap((q) => (q ? [[...q.line, [q.to, -5], [q.from, -5]] as Ring] : []));
+  const frame = style === 'stone' ? null : frameWidths(t, style);
+  const arches: (Arch | null)[] = leg.slice(1).map((q, i) => { const v = archBetween(leg[i].b, q.a, roof, slope, t.arch); return v && style === 'wood' ? straightened(v, frame!.panel) : v; }), holes: Ring[] = arches.flatMap((q) => (q ? [[...q.line, [q.to, -5], [q.from, -5]] as Ring] : []));
   // Without a pillar at an end, the road hangs out over its last one.
   if (!leg.length) holes.push([[-1, -5], [L + 1, -5], [L + 1, roof(L + 1)], [-1, roof(-1)]]);
   else { if (leg[0].a > 0) holes.push([[-1, -5], [leg[0].a, -5], [leg[0].a, roof(leg[0].a)], [-1, roof(-1)]]); const z = leg.at(-1)!; if (z.b < L) holes.push([[z.b, -5], [L + 1, -5], [L + 1, roof(L + 1)], [z.b, roof(z.b)]]); }
@@ -203,10 +209,13 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
   }
   // The last leg stays on the plate before it, if there is room.
   if (areas.length > 1) { const joined = both([areas.at(-2)!.area, areas.at(-1)!.area]); if (fits(joined)) { areas.pop(); areas.at(-1)!.area = joined; } }
-  const pieces: typeof areas = [], HOLD = 20;
+  const pieces: typeof areas = [], HOLD = frame ? frame.edge - 0.1 : 20;
   /** Where no upright cut goes: at a joint of the road, and where the joining plate behind it would meet a pillar. */
-  const busy = (u: number) => run.joints.some((x) => abs(x - u) < HOLD + 8) || leg.some((v) => u > v.a - HOLD - 3 && u < v.b + HOLD + 3);
-  const free = (u: number) => { for (let d = 0; d < 50; d++) for (const s of [1, -1]) if (!busy(u + s * d)) return u + s * d; return u; };
+  const busy = (u: number) => run.joints.some((x) => abs(x - u) < 28) || leg.some((v) => u > v.a - HOLD - 3 && u < v.b + HOLD + 3);
+  /** An open face is cut through its posts, half of a post on each side. */
+  const posts = frame ? leg.slice(1).flatMap((q, i) => frameNodes(leg[i].b, q.a, arches[i], frame, style as FrameStyle).slice(1, -1)).filter((u) => !busy(u)) : [];
+  const nearPost = (u: number) => posts.reduce((best, p) => (abs(p - u) < abs(best - u) ? p : best), Infinity);
+  const free = (u: number) => { for (let d = 0; d < 50; d++) for (const s of [1, -1]) if (!busy(u + s * d)) { const p = nearPost(u + s * d); return abs(p - u) < 25 ? p : u + s * d; } return u; };
   const rows = coursesOf(t.stone, k, max(top(0), top(L))), level = (z: number) => rows.reduce((best, q) => (abs(q - z) < abs(best - z) ? q : best), Infinity);
   interface Cut { up: boolean; at: number; of: CrossSection }
   /**
@@ -214,7 +223,7 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
    * in the thin stone at the top of an arch and one whole plate runs on under
    * a joint of the road that hangs there. Null when upright cuts alone do not do.
    */
-  const deepCuts = (area: CrossSection): number[] | null => {
+  const deepCuts = (area: CrossSection, atPosts = posts.length > 0): number[] | null => {
     const { min: b0, max: b1 } = area.bounds(), n = max(2, ceil((b1[0] - b0[0]) / 3)), at = Array.from({ length: n + 1 }, (_, i) => b0[0] + ((b1[0] - b0[0]) * i) / n), low = at.map(() => Infinity), high = at.map(() => -Infinity);
     for (const ring of area.toPolygons()) ring.forEach(([x, z], i) => {
       const [p, q] = ring[(i + 1) % ring.length], long = b1[0] - b0[0], from = ((min(x, p) - b0[0]) / long) * n, to = ((max(x, p) - b0[0]) / long) * n;
@@ -223,7 +232,8 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
       for (const j of [floor(to), ceil(to)]) if (j <= n) { low[j] = min(low[j], x < p ? q : z); high[j] = max(high[j], x < p ? q : z); }
       for (let j = ceil(from); j <= to; j++) { const v = abs(p - x) < 1e-9 ? z : z + ((q - z) * (at[j] - x)) / (p - x); low[j] = min(low[j], v); high[j] = max(high[j], v); }
     });
-    const deep = at.map((u, i) => (busy(u) ? -1 : min(45, under(u) - low[i])));
+    if (atPosts) for (const p of posts) { const j = round(((p - b0[0]) / (b1[0] - b0[0])) * n); if (j > 0 && j < n) at[j] = p; }
+    const deep = at.map((u, i) => (busy(u) || (atPosts && !posts.includes(u)) ? -1 : min(45, under(u) - low[i])));
     let reach: { worth: number; cuts: number[] }[] = at.map((_, i) => (i ? { worth: -Infinity, cuts: [] } : { worth: Infinity, cuts: [] }));
     for (let k = 1; k < 9; k++) {
       const next = at.map((): { worth: number; cuts: number[] } => ({ worth: -Infinity, cuts: [] }));
@@ -243,7 +253,7 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
       if (next[n].worth > -Infinity) return next[n].cuts;
       reach = next;
     }
-    return null;
+    return atPosts ? deepCuts(area, false) : null;
   };
   /** The fewest plates that a strip can be cut into, upright and level. */
   const divide = (area: CrossSection): { list: CrossSection[]; cuts: Cut[] } => {
@@ -301,11 +311,11 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
     // Behind a cut, a plate that holds both sides.
     let n = 0, room2 = behind;
     for (const c of cuts) {
-      const back = own(and(and(c.of, room2), flat([c.up ? rect(c.at - HOLD, max(0, under(c.at) - 60), c.at + HOLD, HIGH) : rect(-99, c.at - HOLD, L + 99, c.at + HOLD)])).offset(-1.2, 'Miter'));
+      const back = own(and(and(c.of, room2), flat([c.up ? rect(c.at - HOLD, max(0, under(c.at) - 60), c.at + HOLD, HIGH) : rect(-99, c.at - HOLD, L + 99, c.at + HOLD)])).offset(frame ? -0.15 : -1.2, 'Miter'));
       for (const s of whole([back])) {
         const b = s.bounds(), i0 = c.up ? 0 : 1;
         // It has to reach well over the cut on both sides, and fit the plate itself.
-        if (s.area() > 60 && b.min[i0] < c.at - 5 && b.max[i0] > c.at + 5 && fits(s)) {
+        if (s.area() > 60 && b.min[i0] < c.at - (frame ? 1.2 : 5) && b.max[i0] > c.at + (frame ? 1.2 : 5) && fits(s)) {
           n++;
           joiners.push({ key: key + '-' + n, name: name + '.' + n, solid: own(s.extrude(2)) });
           // Where an upright and a level cut meet, the next one stops beside it.
@@ -315,18 +325,20 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
     }
   }
 
+  if (style !== 'stone') return { plates: framePlates(T, { run, t, style, legs: leg, seams: strips.map((q) => q.a), arches, face, along, crest }, pieces), joiners };
+
   // ---- the stones on them ----
   const bed = max(0.8, t.face - t.joint), wall = less(face, both([grow(bands, gap), grow(columns, gap), ringed]));
   const plates = pieces.map(({ key, name, area }): FasciaPart => {
-    const b = area.bounds(), box = flat([rect(b.min[0] - 1, b.min[1] - 1, b.max[0] + 1, b.max[1] + 1)]), solids = [own(area.extrude(bed))];
-    const base = (s: CrossSection, high: number) => { if (!s.isEmpty()) solids.push(own(s.extrude(high))); };
+    const b = area.bounds(), box = flat([rect(b.min[0] - 1, b.min[1] - 1, b.max[0] + 1, b.max[1] + 1)]), layers: Layer[] = [[area, bed]];
+    const base = (s: CrossSection, high: number) => { layers.push([s, high]); };
     /** Stones at one height, their edges a layer lower. */
     const lay = (stones: CrossSection, high: number) => {
       const s = and(own(own(stones.offset(-0.35, 'Miter')).offset(0.35, 'Miter')), area);
       if (s.isEmpty()) return;
-      solids.push(own(own(s.extrude(high - STEP - bed + 0.3)).translate([0, 0, bed - 0.3])));
+      base(s, high - STEP);
       const up = and(own(s.offset(-0.3, 'Miter')), s);
-      if (!up.isEmpty()) solids.push(own(own(up.extrude(high - bed + 0.3)).translate([0, 0, bed - 0.3])));
+      base(up, high);
     };
     const inBox = (r: Ring) => r.some(([u]) => u > b.min[0] - 1) && r.some(([u]) => u < b.max[0] + 1) && r.some(([, z]) => z > b.min[1] - 1) && r.some(([, z]) => z < b.max[1] + 1);
     const between = (list: Ring[]) => { const near = list.filter(inBox); return near.length ? near : null; };
@@ -363,9 +375,7 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
     base(and(area, bands), t.face + PROUD.band - 0.4);
     lay(solid, t.face + PROUD.band);
     if (strips.length) { base(and(area, and(bands, grow(columns, 0.6))), t.face + PROUD.band + PROUD.strip - 0.4); lay(and(solid, grow(columns, 0.6)), t.face + PROUD.band + PROUD.strip); }
-    // Specks without any body, where two outlines only touch.
-    const whole = T.union(...solids), bits = whole.decompose().map((s) => own(s)), real = bits.filter((s) => s.volume() > 0.5);
-    return { key, name, solid: bits.length > 1 && real.length ? T.union(...real) : whole };
+    return { key, name, solid: plateOf(wasm, own, layers) };
   });
   return { plates, joiners };
 }

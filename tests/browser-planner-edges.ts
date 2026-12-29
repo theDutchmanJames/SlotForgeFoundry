@@ -12,7 +12,7 @@ import { strFromU8, unzipSync } from 'fflate';
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
-page.setDefaultTimeout(30000);
+page.setDefaultTimeout(Number(process.env.SLOT_FORGE_TIMEOUT) || 30000);
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/planner-edges/', import.meta.url);

@@ -4,10 +4,11 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { pillarsOf, STONE_BRIDGE, stoneSag, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
+import { FACES, pillarsFor, pillarsOf, settingsFor, STONE_BRIDGE, stoneSag, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
 import { archBetween } from '../src/geometry/stone-fascia.ts';
 import { angleOf, bridgeKind, bridgePanel, bridgeStates, bridgeSteps, chainOf, liftChain, runOf, tidyBridges, underTruss } from '../src/planner-bridge.ts';
 import { newLayout, placeSource, setElevation, surfaces, validateLayout, type Layout, type PieceDef } from '../src/planner-model.ts';
+import { colourRole } from '../src/viewport.ts';
 import { defaultTrack, trackParameters } from '../src/track.ts';
 
 const wasm = await Module();
@@ -17,6 +18,7 @@ const run = (deg = 12, more: Partial<BridgeRun> = {}): BridgeRun => ({ joints: [
 const kind = (more: Partial<TrussSettings> = {}): TrussSettings => ({ ...TRUSS_DEFAULTS, ...more });
 
 const stone = (more: Partial<TrussSettings> = {}): TrussSettings => kind({ ...STONE_BRIDGE, ...more });
+const face = (truss: string, more: Partial<TrussSettings> = {}): TrussSettings => kind({ truss, ...settingsFor(truss), ...more });
 const tries: [string, BridgeRun, TrussSettings][] = [
   ['steel, 12 degrees', run(), kind()],
   ['timber on stone, 30 degrees', run(30), kind({ truss: 'timber', pillar: 'pier', size: 22, every: 1 })],
@@ -26,6 +28,11 @@ const tries: [string, BridgeRun, TrussSettings][] = [
   ['steep stone, turned on the table', run(30, { angle: 2.1, origin: [300, -120], left: 55, right: 80, joints: [0, 170, 340, 510] }), stone({ stone: 'rubble', arch: 'pointed', parapet: 0 })],
   ['low brick arches over two joints', run(4, { joints: [0, 200, 400, 600, 800] }), stone({ every: 2, stone: 'brick', arch: 'flat' })],
   ['level stone, wide arches cut for the plate', run(0, { start: 150, joints: [0, 350, 700] }), stone({ stones: 150, face: 3 })],
+  ['wooden arches on timber frames', run(8, { start: 60, joints: [0, 200, 400, 600] }), face('wood')],
+  ['steep wood without braces, turned on the table', run(28, { angle: 2.1, origin: [300, -120], left: 55, right: 80, joints: [0, 170, 340, 510] }), face('wood', { brace: 'none', stones: 140, parapet: 0 })],
+  ['riveted steel on steel frames', run(8, { start: 60, joints: [0, 200, 400, 600] }), face('iron')],
+  ['level steel on stone piers', run(0, { start: 170, joints: [0, 170, 340, 510, 680] }), face('iron', { pillar: 'pier', arch: 'flat', brace: 'single', face: 3, parapet: 14 })],
+  ['low steel, only just off the table', run(3, { joints: [0, 200, 400] }), face('iron', { stones: 70 })],
   ['pillars alone', run(10), kind({ truss: 'none', pillar: 'columns' })],
 ];
 for (const [name, r, t] of tries)
@@ -171,6 +178,34 @@ test('stone faces: flat on the side of the road and the pillars, their stones up
     assert.ok(Math.abs(high(faces) - road - 8) < 0.01);
   } finally { work.close(); }
 });
+test('wood and steel: open plates with a flat back against the road and every pillar, whole past the hanging joint', () => {
+  for (const truss of ['wood', 'iron']) {
+    const work = new SolidWorkshop(wasm);
+    try {
+      const r = run(8, { start: 60, joints: [0, 200, 400, 600, 800] }), t = face(truss), parts = trussBridge(work, r, t, plate), faces = parts.filter((p) => /-face-/.test(p.id)), box = (p: (typeof parts)[number]) => p.solid.boundingBox();
+      for (const p of faces) {
+        const { min, max } = box(p);
+        assert.ok(Math.abs(p.id.includes('left') ? min[1] - 70 : max[1] + 70) < 1e-6, p.id + ' lies against the road');
+        p.printPose!((solid) => {
+          const b = solid.boundingBox(), back = solid.slice(b.min[2] + 0.01), above = solid.project(), hull = (b.max[0] - b.min[0]) * (b.max[1] - b.min[1]);
+          assert.ok(Math.abs(back.area() - above.area()) < 0.5, p.id + ' has a flat back: ' + (above.area() - back.area()));
+          assert.ok(b.max[2] - b.min[2] < t.face + 2.6, p.id + ' is a flat plate');
+          assert.ok(back.area() < hull * 0.85, p.id + ' is open');
+          back.delete();
+          above.delete();
+        }, true);
+      }
+      // Pillars, heads and beams reach both faces and stick out nowhere, or the plates would not lie flat.
+      for (const p of parts.filter((q) => /pillar|head|beam/.test(q.id))) assert.ok(Math.abs(box(p).min[1] + 70) < 1e-6 && Math.abs(box(p).max[1] - 70) < 1e-6, p.id + ' ' + box(p).min[1] + ' to ' + box(p).max[1]);
+      for (const x of [200, 600]) assert.equal(faces.filter((p) => p.id.includes('left') && box(p).min[0] < x - 25 && box(p).max[0] > x + 25).length, 1, truss + ' runs on past the joint at ' + x);
+      assert.ok(parts.every((p) => p.id.startsWith('bridge-' + truss + '-')));
+    } finally { work.close(); }
+  }
+  // Stone piers under steel are stone.
+  const work = new SolidWorkshop(wasm);
+  try { const ids = trussBridge(work, run(0, { start: 120, joints: [0, 160, 320] }), face('iron', { pillar: 'pier' }), plate).map((p) => p.id); assert.ok(ids.some((id) => id.startsWith('bridge-stone-pillar')) && ids.some((id) => id.startsWith('bridge-iron-face'))); } finally { work.close(); }
+  assert.deepEqual(['bridge-1-stone-pillar-1-1', 'bridge-2-wood-face-left-1', 'bridge-1-iron-beam-2', 'bridge-1-truss-left-1'].map((id) => colourRole({ id, role: 'support' })), ['stoneBridge', 'woodBridge', 'steelBridge', 'support']);
+});
 test('stone carries a joint between two pillars: half the pillars, no cut near it, and the plates joined where the stone is deep', () => {
   const at = (deg: number, n: number) => run(deg, { start: 60, joints: Array.from({ length: n + 1 }, (_, i) => i * 200) });
   // A short arch that is left over comes at the low end.
@@ -207,7 +242,7 @@ test('stone arches stay under the road at any slope, and get lower where there i
 test('stone: its notes, what the menu brings along, and a bridge saved before it had these settings', () => {
   const high = run(0, { start: 100 });
   assert.deepEqual(trussNotes(high, stone()), []);
-  assert.match(trussNotes(high, stone({ pillar: 'none' })).join(), /Without pillars nothing holds the stone faces/);
+  assert.match(trussNotes(high, stone({ pillar: 'none' })).join(), /Without pillars nothing holds the faces/);
   assert.match(trussNotes(high, stone({ every: 5 })).join(), /longest arch spans 1000 mm and may sag about [\d.]+ mm/);
   for (const bad of [{ face: 0.5 }, { arch: 'odd' }, { stone: 'jelly' }, { crown: 2 }, { parapet: -1 }, { joint: NaN }]) assert.throws(() => validateTruss(stone(bad as never)));
   const menu = (values: Record<string, string>) => { const els = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, dataset: { plField: k } }])); return { els, form: { querySelector: (q: string) => els[/"(\w+)"/.exec(q)![1]] } }; };
@@ -215,6 +250,14 @@ test('stone: its notes, what the menu brings along, and a bridge saved before it
   bridgeKind(a.form as never, a.els.brTruss as never, 'steel');
   assert.deepEqual([a.els.brPillar.value, a.els.brEvery.value, a.els.brSize.value], ['pier', '2', '18'], 'a size of your own stays');
   assert.deepEqual(bridgeKind(a.form as never, a.els.brTruss as never, 'stone'), []);
+  // From any kind to any other, the pillar is one that goes with it.
+  for (const from of ['steel', 'stone', 'wood', 'iron', 'plate']) for (const to of ['steel', 'stone', 'wood', 'iron', 'timber']) for (const pillar of pillarsFor(from)) {
+    const m = menu({ brTruss: to, brPillar: pillar, brEvery: '3', brSize: '18' });
+    bridgeKind(m.form as never, m.els.brTruss as never, from);
+    assert.ok(pillarsFor(to).includes(m.els.brPillar.value), [from, to, pillar, m.els.brPillar.value].join());
+    assert.equal(m.els.brEvery.value, '3', 'a choice of your own stays');
+  }
+  for (const [name, { set, pillars }] of Object.entries(FACES)) { assert.ok(pillars.includes(set.pillar)); assert.doesNotThrow(() => validateTruss(kind({ truss: name, ...settingsFor(name) }))); }
   const { layout, row } = layoutOf(3), chain = chainOf(layout, defs, row);
   liftChain(layout, defs, chain, 0, 90);
   const { face, arch, crown, parapet, stone: _s, stones, joint, ...old } = stone();
@@ -225,7 +268,8 @@ test('stone: its notes, what the menu brings along, and a bridge saved before it
   const html = bridgePanel(state, chain, (_k, now) => now);
   assert.match(html, /name="pl-brCrown"[^>]*value="12"/);
   assert.doesNotMatch(html, /Round columns/);
-  assert.match(bridgeSteps(state, []), /Glue the stone faces to the side of the road and the pillars/);
+  assert.match(html, /Every 2nd connection/);
+  assert.match(bridgeSteps(state, []), /Glue the faces to the side of the road and the pillars/);
   assert.equal(underTruss({ a: 'low', b: 'high', clearance: 78 }, { nodes: [{ id: 'low', h: [0, 0] }, { id: 'high', h: [90, 90] }], bridges: [{ id: 'b', nodes: ['high'], settings: old }] } as never).clearance, 66);
 });
 test('a pillar leaves room for the road below it', () => {

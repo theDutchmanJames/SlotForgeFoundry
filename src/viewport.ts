@@ -121,6 +121,8 @@ const COLORS: Record<string, number> = {
   retainer: 0xf2b33d,
   support: 0x727b86,
   stoneBridge: 0xb8a684,
+  woodBridge: 0x9c7048,
+  steelBridge: 0x8f4236,
   turnout: 0xd2444a,
   turnoutArm: 0xb93a40,
   turnoutBearing: 0xc9454b,
@@ -154,6 +156,8 @@ const SELECTED_TRACK_COLORS: Record<string, number> = {
   retainer: 0xf7c766,
   support: 0x8496ad,
   stoneBridge: 0xcdbd9c,
+  woodBridge: 0xb98d62,
+  steelBridge: 0xae5b4d,
   turnout: 0xe86b70,
   turnoutArm: 0xd25a60,
   turnoutBearing: 0xe0676c,
@@ -188,10 +192,10 @@ export function setPartColours(own: Readonly<Record<string, number>>) {
 export const ownOffroadColour = () => (COLORS.offroad === SHIPPED_COLORS.offroad ? null : COLORS.offroad);
 // Guard rails (their posts, rails and W-beam covers) are barriers to the rest of Foundry, but have a colour of
 // their own: concrete barriers and boards keep the barrier colour.
-/** The parts of a stone bridge: stone, where other supports are grey. */
-const STONE_BRIDGE = /^bridge-\d+-stone-/;
+/** The parts of a bridge of stone, wood or riveted steel, where other supports are grey. */
+const BRIDGE_OF = /^bridge-\d+-(stone|wood|iron)-/, BRIDGE_ROLES: Record<string, string> = { stone: 'stoneBridge', wood: 'woodBridge', iron: 'steelBridge' };
 const GUARD_RAIL = /(?:^|[^a-z])(?:post|rail|cover)-(?:inner|outer)-/;
-export const colourRole = (p: { id?: string; role?: string }) => (p.role === 'barrier' && GUARD_RAIL.test(p.id ?? '') ? 'guardRail' : p.role === 'support' && STONE_BRIDGE.test(p.id ?? '') ? 'stoneBridge' : p.role);
+export const colourRole = (p: { id?: string; role?: string }) => (p.role === 'barrier' && GUARD_RAIL.test(p.id ?? '') ? 'guardRail' : p.role === 'support' ? BRIDGE_ROLES[BRIDGE_OF.exec(p.id ?? '')?.[1] ?? ''] ?? p.role : p.role);
 const EDGE_COLOR = 0x15181c;
 // The selected part is edged in the SlotForge focus blue (red is hardware).
 const SELECTED_EDGE_COLOR = 0x4c9aff;

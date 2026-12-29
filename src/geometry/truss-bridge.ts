@@ -10,7 +10,7 @@ import { girder, trestle } from './steel-kinds.ts';
 import { sheet, steelSheet, type Sheet } from './steelwork.ts';
 import { barRing } from './lattice.ts';
 import { rect } from './plain-shapes.ts';
-import { ARCH_KINDS, FASCIA_DEFAULTS, FASCIA_LIMITS, STONE_KINDS, stoneFascia, type FasciaPart, type FasciaSettings } from './stone-fascia.ts';
+import { ARCH_KINDS, BRACE_KINDS, FASCIA_DEFAULTS, FASCIA_LIMITS, STONE_KINDS, stoneFascia, type FasciaPart, type FasciaSettings } from './stone-fascia.ts';
 import { toolsOf, type Tools } from './plain-kind.ts';
 import type { SolidWorkshop } from './solids.ts';
 import type { Manifold, Vec2, Vec3 } from '../types.ts';
@@ -34,18 +34,26 @@ export interface TrussSettings extends FasciaSettings {
 export const TRUSS_DEFAULTS: Readonly<TrussSettings> = Object.freeze({ truss: 'steel', place: 'below', depth: 36, thick: 5, every: 2, pillar: 'steel', size: 14, tall: 180, screws: true, ...FASCIA_DEFAULTS });
 /** What a stone bridge begins with: a stout pillar under every other joint; the stone carries the one between. */
 export const STONE_BRIDGE = Object.freeze({ truss: 'stone', pillar: 'pier', every: 2, size: 24 });
+/** The faces that are glued to the road and the pillars, with the pillars that go with them, and what each may stand on. */
+export const FACES: Readonly<Record<string, { set: { pillar: string; every: number; size: number }; pillars: readonly string[] }>> = Object.freeze({
+  stone: { set: STONE_BRIDGE, pillars: ['pier', 'none'] },
+  wood: { set: { pillar: 'timber', every: 2, size: 20 }, pillars: ['timber', 'pier', 'none'] },
+  iron: { set: { pillar: 'steel', every: 2, size: 20 }, pillars: ['steel', 'pier', 'none'] },
+});
+export const pillarsFor = (truss: string): readonly string[] => FACES[truss]?.pillars ?? ['steel', 'columns', 'pier', 'none'];
+export const settingsFor = (truss: string) => FACES[truss]?.set ?? TRUSS_DEFAULTS;
 export const TRUSS_LIMITS = Object.freeze({
   depth: [12, 150, 'The height of the truss', ' mm'], thick: [3, 12, 'The thickness of the truss', ' mm'], every: [1, 8, 'The number of joints from pillar to pillar', ''],
   size: [8, 60, 'The thickness of a pillar', ' mm'], tall: [40, 600, 'The highest part of a pillar', ' mm'], ...FASCIA_LIMITS,
 } as const);
-export const TRUSS_KINDS = Object.freeze([['stone', 'Stone arches'], ['steel', 'Steel truss'], ['plate', 'Steel girder'], ['timber', 'Timber truss'], ['none', 'None']] as const);
+export const TRUSS_KINDS = Object.freeze([['stone', 'Stone arches'], ['wood', 'Wooden arches'], ['iron', 'Riveted steel arches'], ['steel', 'Steel truss'], ['plate', 'Steel girder'], ['timber', 'Timber truss'], ['none', 'None']] as const);
 export const TRUSS_PLACES = Object.freeze([['below', 'Below the road'], ['above', 'Beside it, as a railing']] as const);
-export const PILLAR_KINDS = Object.freeze([['steel', 'Steel frames'], ['columns', 'Round columns'], ['pier', 'Stone piers'], ['none', 'None']] as const);
+export const PILLAR_KINDS = Object.freeze([['steel', 'Steel frames'], ['columns', 'Round columns'], ['pier', 'Stone piers'], ['timber', 'Timber frames'], ['none', 'None']] as const);
 export function validateTruss(t: TrussSettings) {
   for (const [key, [low, high, name, unit]] of Object.entries(TRUSS_LIMITS) as [keyof typeof TRUSS_LIMITS, readonly [number, number, string, string]][])
     if (!Number.isFinite(t[key]) || t[key] < low || t[key] > high) throw Error(`${name} must be between ${low} and ${high}${unit}.`);
   if (!Number.isInteger(t.every)) throw Error('The number of joints from pillar to pillar must be a whole number.');
-  for (const [value, list] of [[t.truss, TRUSS_KINDS], [t.place, TRUSS_PLACES], [t.pillar, PILLAR_KINDS], [t.arch, ARCH_KINDS], [t.stone, STONE_KINDS]] as const)
+  for (const [value, list] of [[t.truss, TRUSS_KINDS], [t.place, TRUSS_PLACES], [t.pillar, PILLAR_KINDS], [t.arch, ARCH_KINDS], [t.stone, STONE_KINDS], [t.brace, BRACE_KINDS]] as const)
     if (!list.some(([id]) => id === value)) throw Error('Unknown kind of bridge.');
   if (typeof t.screws !== 'boolean') throw Error('Unknown setting of the bridge.');
   if (t.truss === 'none' && t.pillar === 'none') throw Error('A bridge needs trusses, pillars or both.');
@@ -86,7 +94,7 @@ const LEAST = BEAM.high + 0.5;
 export function pillarsOf(run: BridgeRun, t: TrussSettings): { stands: number[]; spans: number[]; missing: number[] } {
   const last = run.joints.length - 1, under = (i: number) => run.start + run.slope * run.joints[i], step = t.truss === 'none' ? 1 : t.every, wanted: number[] = [];
   // Stone counts from the high end: a short arch that is left over comes where the bridge is low.
-  const flip = (i: number) => (t.truss === 'stone' && run.slope >= 0 ? last - i : i);
+  const flip = (i: number) => (FACES[t.truss] && run.slope >= 0 ? last - i : i);
   for (let i = 0; i < last; i += step) wanted.push(i);
   // No short span left over at the end: the last one before it moves up.
   if (wanted.length > 1 && last - wanted.at(-1)! < step / 2) wanted.pop();
@@ -110,13 +118,13 @@ export function stoneSag(run: BridgeRun, t: TrussSettings, span: number): number
 }
 /** What to know about a bridge before printing it, in plain words. */
 export function trussNotes(run: BridgeRun, t: TrussSettings): string[] {
-  const stone = t.truss === 'stone';
+  const stone = Boolean(FACES[t.truss]);
   const { spans, missing, stands } = pillarsOf(run, t), out: string[] = [], longest = max(0, ...spans), deg = (atan(abs(run.slope)) * 180) / PI;
   if (missing.length) out.push(missing.length === 1 ? 'One pillar has no room to stand, so it is left out.' : missing.length + ' pillars have no room to stand, so they are left out.');
   if (stone) {
     const sag = stoneSag(run, t, longest);
-    if (sag > 0.8) out.push(`The longest arch spans ${Math.round(longest)} mm and may sag about ${sag.toFixed(1)} mm under a car. Put a pillar at more joints, leave more stone above the arch, or make the plate thicker.`);
-    if (t.pillar === 'none' && run.start + run.slope * run.joints.at(-1)! > 40) out.push('Without pillars nothing holds the stone faces upright. Add stone piers and glue the faces to them.');
+    if (sag > 0.8) out.push(`The longest arch spans ${Math.round(longest)} mm and may sag about ${sag.toFixed(1)} mm under a car. Put a pillar at more joints, leave more room above the arch, or make the plate thicker.`);
+    if (t.pillar === 'none' && run.start + run.slope * run.joints.at(-1)! > 40) out.push('Without pillars nothing holds the faces upright. Add pillars and glue the faces to them.');
   } else if (t.truss === 'none' ? missing.length > 0 : longest > 12 * t.depth) out.push(t.truss === 'none' ? 'Without a truss a joint without a pillar hangs. Add a truss.' : `The longest span is ${Math.round(longest)} mm. A truss of at least ${ceil(longest / 12)} mm high carries that better.`);
   if (!stands.length && t.pillar !== 'none') out.push('This road is too low for pillars.');
   if (deg > 15) out.push(`It climbs at ${deg.toFixed(0)}°. Many cars will not get up without a strong magnet: try yours first.`);
@@ -159,6 +167,23 @@ function timber(s: Sheet, u0: number, u1: number, v0: number, v1: number) {
     for (const v of [v0 + post * 0.65, v1 - post * 0.65]) s.rivets.push([u, v]);
   }
 }
+/**
+ * A timber frame, as under a railway trestle: a post at each side, two raking
+ * posts between them, level beams and crossed braces. `low` and `top` are of
+ * the whole pillar: its parts follow on.
+ */
+function bent(s: Sheet, u0: number, u1: number, v0: number, v1: number, low: number, top: number, post: number) {
+  const wide = u1 - u0, slim = max(4, post * 0.7), storey = max(34, wide * 0.42), n = max(1, Math.round((v1 - v0) / storey)), rake = (v: number, side: number) => (u0 + u1) / 2 + side * wide * (0.1 + 0.2 * (1 - (v - low) / max(1, top - low)));
+  for (const u of [u0 + post / 2, u1 - post / 2]) s.full.push(rect(u - post / 2, v0, u + post / 2, v1));
+  if (wide > 5 * post) for (const side of [-1, 1]) s.full.push(barRing([rake(v0, side), v0], [rake(v1, side), v1], slim));
+  s.full.push(rect(u0, v0, u1, v0 + slim), rect(u0, v1 - slim, u1, v1));
+  for (let j = 0; j < n; j++) {
+    const a = v0 + ((v1 - v0) * j) / n, b = v0 + ((v1 - v0) * (j + 1)) / n;
+    if (j) s.plates.push(rect(u0, a - slim * 0.45, u1, a + slim * 0.45));
+    if (b - a > 16) for (const [p, q] of [[a, b], [b, a]]) s.bars.push(barRing([u0 + post / 2, p + (p < q ? slim : -slim) * 0.8], [u1 - post / 2, q + (p < q ? -slim : slim) * 0.8], slim * 0.7));
+    if (b - a > 16) for (const u of [u0 + post / 2, u1 - post / 2]) for (const v of [a + slim * 0.8, b - slim * 0.8]) s.rivets.push([u, v]);
+  }
+}
 const cylinder = (T: Tools, r: number, z0: number, z1: number, [x, y]: Vec2, r2 = r) => T.own(T.own(T.wasm.Manifold.cylinder(z1 - z0, r, r2, 40)).translate([x, y, z0]));
 
 /** All parts of a bridge as they stand on the table. The workshop owns them. */
@@ -166,7 +191,9 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
   const t = { ...TRUSS_DEFAULTS, ...settings };
   validateTruss(t);
   const own = <T extends { delete(): void }>(x: T) => work.own(x), T = toolsOf(work.wasm, own), { box } = T, parts: TrussPart[] = [];
-  const stone = t.truss === 'stone', kind = stone && t.pillar !== 'none' ? 'pier' : t.pillar;
+  const stone = Boolean(FACES[t.truss]), kind = pillarsFor(t.truss).includes(t.pillar) ? t.pillar : settingsFor(t.truss).pillar;
+  /** What a part is made of, for its colour in the view. */
+  const made = stone ? '-' + (t.truss as 'stone' | 'wood' | 'iron') : '', ofPillar = kind === 'pier' ? '-stone' : kind === 'timber' ? '-wood' : made;
   const L = run.joints.at(-1)!, { slope, high: H } = run, y0 = -run.right, y1 = run.left, wide = y1 - y0, heading = (run.angle * 180) / PI, tilt = (atan(slope) * 180) / PI;
   const under = (x: number) => run.start + slope * x;
   /** From level to where it belongs, or only turned and moved there. */
@@ -175,8 +202,8 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
     if (s.boundingBox().min[2] < 0) s = own(s.trimByPlane([0, 0, 1], 0));
     return own(own(s.rotate([0, 0, heading])).translate([run.origin[0], run.origin[1], 0]));
   };
-  const put = (key: string, name: string, solid: Manifold, turn: Vec3, sheared = true) => {
-    const part: TrussPart = { id: id + (stone ? '-stone-' : '-') + key, name, role: 'support', solid: set(solid, sheared) };
+  const put = (key: string, name: string, solid: Manifold, turn: Vec3, sheared = true, of = made) => {
+    const part: TrussPart = { id: id + (stone ? of : '') + '-' + key, name, role: 'support', solid: set(solid, sheared) };
     // On the plate: level again, then turned to its best side.
     part.printPose = function (this: TrussPart, callback, onPlate) {
       if (!onPlate) return callback(this.solid);
@@ -197,7 +224,8 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
     const a = y - sign, b = y + sign * (out + BEAM.out), pin = cylinder(T, BEAM.pin / 2, -BEAM.deep - 1, 1, [x, y + sign * (out + BEAM.pin / 2 + 0.6)]);
     return [T.minus(box(x - BEAM.tenon / 2, min(a, b), -BEAM.deep, x + BEAM.tenon / 2, max(a, b), 0), pin)];
   });
-  const across = kind === 'columns' ? [y0 + max(t.size * 0.75, wide * 0.14), y1 - max(t.size * 0.75, wide * 0.14)] : kind === 'steel' ? [y0 + t.size * 0.6, y1 - t.size * 0.6] : [y0 + wide * 0.27, y1 - wide * 0.27];
+  const POST = max(max(3, t.size * 0.38) + 3, t.size * (kind === 'timber' ? 0.5 : 0.8));
+  const across = stone && (kind === 'steel' || kind === 'timber') ? [y0 + POST / 2, y1 - POST / 2] : kind === 'columns' ? [y0 + max(t.size * 0.75, wide * 0.14), y1 - max(t.size * 0.75, wide * 0.14)] : kind === 'steel' ? [y0 + t.size * 0.6, y1 - t.size * 0.6] : [y0 + wide * 0.27, y1 - wide * 0.27];
   const peg = max(3, t.size * 0.38), socket = (x: number, y: number, z: number) => box(x - peg / 2 - SLACK, y - peg / 2 - SLACK, z - 0.01, x + peg / 2 + SLACK, y + peg / 2 + SLACK, z + TENON + 0.4);
   const tongue = (x: number, y: number, z: number) => own(work.wasm.Manifold.hull([[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]): Vec3[] => [[x + (a * peg) / 2, y + (b * peg) / 2, z - 0.5], [x + (a * peg) / 2, y + (b * peg) / 2, z + TENON - 1], [x + a * (peg / 2 - 0.6), y + b * (peg / 2 - 0.6), z + TENON]])));
   beams.forEach((x, i) => {
@@ -213,28 +241,28 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
     const bottom = tall < TENON + 8 ? 0 : top;
     let head = own(box(x - half, y0, bottom - under(x) - abs(slope) * half - 2, x + half, y1, 0).subtract(unshear(box(x - half - 2, y0 - 2, -200, x + half + 2, y1 + 2, bottom))));
     if (bottom) head = T.minus(head, ...across.map((y) => unshear(socket(x, y, bottom))));
-    put('head-' + n, bottom ? 'Pillar head ' + n : 'Low pillar ' + n, T.union(head, ...tenons(x)), [180, 0, 0]);
+    put('head-' + n, bottom ? 'Pillar head ' + n : 'Low pillar ' + n, T.union(head, ...tenons(x)), [180, 0, 0], true, ofPillar);
     if (!bottom) return;
     // The foot, with the first tongues.
     const reach = footReach(run, t, x), e = 1.2, fy0 = y0 - (trussed ? 3 : 0), fy1 = y1 + (trussed ? 3 : 0);
     let foot = own(work.wasm.Manifold.hull([[x - reach, fy0], [x + reach, fy0], [x + reach, fy1], [x - reach, fy1]].flatMap(([a, b], k): Vec3[] => { const dx = k === 0 || k === 3 ? 1 : -1, dy = k < 2 ? 1 : -1; return [[a, b, 0], [a, b, FOOT - e], [a + dx * e, b + dy * e, FOOT]]; })));
     if (t.screws) foot = T.minus(foot, ...[-1, 1].flatMap((q) => [fy0 + 6, fy1 - 6].flatMap((y) => { const at: Vec2 = [x + q * (reach - 5), y]; return [cylinder(T, 1.7, -1, FOOT + 1, at), cylinder(T, 1.7, FOOT - 1.8, FOOT + 0.02, at, 3.4)]; })));
-    put('foot-' + n, 'Foot ' + n, T.union(foot, ...across.map((y) => tongue(x, y, FOOT))), [0, 0, 0], false);
+    put('foot-' + n, 'Foot ' + n, T.union(foot, ...across.map((y) => tongue(x, y, FOOT))), [0, 0, 0], false, ofPillar);
     // The pillar itself, in pieces that the printer can make.
-    const flat = kind === 'steel', room = flat ? min(t.tall, max(plate.width, plate.depth) - 2 * (plate.margin ?? 0)) - TENON : t.tall - TENON, m = max(1, ceil(tall / room)), step = tall / m;
+    const flat = kind === 'steel' || kind === 'timber', room = flat ? min(t.tall, max(plate.width, plate.depth) - 2 * (plate.margin ?? 0)) - TENON : t.tall - TENON, m = max(1, ceil(tall / room)), step = tall / m;
     for (let k = 0; k < m; k++) {
       const z0 = FOOT + k * step, z1 = z0 + step, key = 'pillar-' + n + '-' + (k + 1), name = 'Pillar ' + n + (m > 1 ? ', part ' + (k + 1) + ' of ' + m : '');
       if (flat) {
-        const s = sheet(), post = max(peg + 3, t.size * 0.8), thickness = t.size;
-        trestle(s, across[0] - post / 2, across[1] + post / 2, z0, z1, 'cross', post, 1.2);
+        const s = sheet(), post = kind === 'timber' || stone ? POST : max(peg + 3, t.size * 0.8), thickness = t.size;
+        if (kind === 'timber') bent(s, across[0] - post / 2, across[1] + post / 2, z0, z1, FOOT, top, post); else trestle(s, across[0] - post / 2, across[1] + post / 2, z0, z1, 'cross', post, 1.2);
         // Solid round the tongues and sockets.
         for (const y of across) s.full.push(rect(y - post / 2, z0, y + post / 2, z0 + TENON + 2), rect(y - post / 2, z1 - TENON, y + post / 2, z1));
-        const frame = steelSheet(T, s, thickness, [0, 1, 0], [0, 0, 1], [x - thickness / 2, 0, 0], [1, 0, 0], { seed: n * 7 + k });
-        put(key, name, T.union(T.minus(frame, ...across.map((y) => socket(x, y, z0))), ...across.map((y) => tongue(x, y, z1))), [0, -90, 0], false);
+        const frame = steelSheet(T, s, thickness, [0, 1, 0], [0, 0, 1], [x - thickness / 2, 0, 0], [1, 0, 0], { seed: n * 7 + k, ...(stone && { within: [y0, z0, y1, z1] }) });
+        put(key, name, T.union(T.minus(frame, ...across.map((y) => socket(x, y, z0))), ...across.map((y) => tongue(x, y, z1))), [0, -90, 0], false, ofPillar);
       } else if (kind === 'columns') {
         across.forEach((y, q) => {
           const r = t.size / 2, c = min(1.6, r * 0.2), ring = own(own(work.section([[[0, z0], [r - 0.4, z0], [r, z0 + 0.4], [r, z0 + 3], [r - c, z0 + 3 + c], [r - c, z1 - 3 - c], [r, z1 - 3], [r, z1], [0, z1]]]).revolve(48)).translate([x, y, 0]));
-          put(key + (q ? '-left' : '-right'), name + (q ? ', left' : ', right'), T.union(T.minus(ring, socket(x, y, z0)), tongue(x, y, z1)), [0, 0, 0], false);
+          put(key + (q ? '-left' : '-right'), name + (q ? ', left' : ', right'), T.union(T.minus(ring, socket(x, y, z0)), tongue(x, y, z1)), [0, 0, 0], false, ofPillar);
         });
       } else {
         const a = t.size / 2, b0 = y0 + (stone ? 0 : wide * 0.08), b1 = y1 - (stone ? 0 : wide * 0.08), row = 8, groove = 0.7, cuts: Manifold[] = [], courses = max(1, Math.round(tall / row)), h = tall / courses;
@@ -244,7 +272,7 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
           if (z > z0 + 1 && z < z1 - 1) for (const [p, q] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) if (p || !stone) cuts.push(p ? box(x + (p > 0 ? a - groove : -a - 1), b0 - 1, z - 0.35, x + (p > 0 ? a + 1 : -a + groove), b1 + 1, z + 0.35) : box(x - a - 1, q > 0 ? b1 - groove : b0 - 1, z - 0.35, x + a + 1, q > 0 ? b1 + 1 : b0 + groove, z + 0.35));
           for (let y = b0 + (j & 1 ? 7 : 14); y < b1 - 3; y += 14) for (const p of [-1, 1]) cuts.push(box(x + (p > 0 ? a - groove : -a - 1), y - 0.35, max(z, z0), x + (p > 0 ? a + 1 : -a + groove), y + 0.35, min(z + h, z1)));
         }
-        put(key, name, T.union(T.minus(box(x - a, b0, z0, x + a, b1, z1), ...across.map((y) => socket(x, y, z0)), ...cuts), ...across.map((y) => tongue(x, y, z1))), [0, 0, 0], false);
+        put(key, name, T.union(T.minus(box(x - a, b0, z0, x + a, b1, z1), ...across.map((y) => socket(x, y, z0)), ...cuts), ...across.map((y) => tongue(x, y, z1))), [0, 0, 0], false, ofPillar);
       }
     }
   });
@@ -254,12 +282,12 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, settings: Truss
     const all = pillarsOf(run, { ...t, pillar: 'pier' }).stands, { plates, joiners } = stoneFascia(T, {
       length: L, under, high: H * hypot(1, slope), slope, wide: t.size, joints: run.joints,
       legs: all.map((i) => ({ at: beams[i], first: i === 0, last: i === run.joints.length - 1 })),
-    }, t, plate);
+    }, t, plate, t.truss as 'stone' | 'wood' | 'iron');
     for (const [side, sign, y] of [['left', 1, y1], ['right', -1, y0]] as const) {
       // Lying with its stones up, brought upright against the side of the bridge; its joiners the other way.
       const stand = (s: Manifold, way: number) => own(s.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, sign * way, 0, 0, 0, y, 0, 1]));
       const add = (key: string, name: string, list: FasciaPart[], way: number) => { for (const p of list) put(key + '-' + side + '-' + p.key, name + ' ' + side + ' ' + p.name, stand(p.solid, way), [sign * way * 90, 0, 0], false); };
-      add('face', 'Stone face', plates, 1);
+      add('face', t.truss === 'stone' ? 'Stone face' : t.truss === 'wood' ? 'Wooden face' : 'Steel face', plates, 1);
       add('joiner', 'Joining plate', joiners, -1);
     }
   }

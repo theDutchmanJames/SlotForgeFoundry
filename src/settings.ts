@@ -28,6 +28,8 @@ export const PART_COLOURS: ReadonlyArray<readonly [string, string, string, reado
   ['clip', 'Clips and keepers', 'Joining the pieces', ['clip', 'retainer'], '#e5484d'],
   ['support', 'Supports', 'Under bridges and slopes', ['support'], '#727b86'],
   ['stoneBridge', 'Stone bridges', 'Long bridges with stone arches', ['stoneBridge'], '#b8a684'],
+  ['woodBridge', 'Wooden bridges', 'Long bridges with wooden arches', ['woodBridge'], '#9c7048'],
+  ['steelBridge', 'Steel bridges', 'Long bridges with riveted steel arches', ['steelBridge'], '#8f4236'],
 ];
 const HEX = /^#[0-9a-f]{6}$/i;
 /** The view's colours by role, from the colours of your own. */

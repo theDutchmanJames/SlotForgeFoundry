@@ -70,7 +70,7 @@ export default [
     id: 'bridges',
     title: 'Bridges and supports',
     note: 'Lift part of the track so it passes over another part, with blocks or pegs under it.',
-    words: 'bridge lift height support block peg crossing over figure eight clearance truss girder pillar column incline climb angle long railing stone arch arches viaduct fascia face masonry',
+    words: 'bridge lift height support block peg crossing over figure eight clearance truss girder pillar column incline climb angle long railing stone wood wooden timber trestle steel riveted arch arches viaduct fascia face masonry',
     related: ['slopes', 'planner-sections'],
     body: `<ol class="help-howto">
       <li>Click the road that goes over and choose <b>Height</b>.</li>
@@ -81,9 +81,9 @@ export default [
     <ul class="help-list">
       <li>Ctrl-click straights that follow each other, choose <b>Height</b> and then <b>Build a bridge</b>.</li>
       <li>Set the height at both ends, or the angle it <b>Climbs at</b>.</li>
-      <li>Under <b>Sides</b>, <b>Stone arches</b> gives flat plates with a leg over each pillar and an arch to the next. They print with their stones up. Glue them to the side of the road and the pillars.</li>
-      <li>Choose the <b>Arches</b> and the <b>Stones</b>, how much <b>Stone above an arch</b> stays, and the height of the <b>Wall above the road</b>.</li>
-      <li>The stone faces and the trusses carry the road over its joints. So you need fewer pillars: set <b>One at every so many joints</b>. With 2, every arch carries one joint. Foundry warns you when a long arch may sag. Where a road passes below, a pillar is left out by itself.</li>
+      <li>Under <b>Sides</b>, choose <b>Stone arches</b>, <b>Wooden arches</b> or <b>Riveted steel arches</b>. These are flat plates with a leg over each pillar and an arch to the next. They print on their back. Glue them to the side of the road and the pillars.</li>
+      <li>Choose the <b>Arches</b>, the <b>Stones</b> or the <b>Braces</b>, and the height of the wall or railing above the road.</li>
+      <li>These plates and the trusses carry the road where two pieces meet. So you need fewer pillars: choose what comes under <b>A pillar under</b>. With <b>Every 2nd connection</b>, each arch carries one. Foundry warns you when a long arch may sag. Where a road passes below, a pillar is left out by itself.</li>
       <li>Pillars come in parts no higher than your printer. The print kit has a text with the steps.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> measure your tallest car and leave some room above it. The space counts from the lower road, not from the table.</p>`,
