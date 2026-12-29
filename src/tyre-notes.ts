@@ -42,6 +42,7 @@ export function tyreNotes(d: TyreDesign, L: TyreLayout, unfit: readonly string[]
     if (!slick) tell('Air stays behind in tread. Brush the first rubber into the pattern before you fill the mould.');
   } else if (d.rubber.kind === 'silicone') warn('Silicone sticks to silicone. Cast these tyres in urethane, or use a release spray made for silicone in silicone.');
   if (d.rim.kind !== 'flat' && d.rim.ridgeHeight > 1.6) tell('A ridge of ' + n(d.rim.ridgeHeight, 2) + ' mm is high: most are about 1.1 mm. Measure it over the ridge and beside it, and halve the difference.');
+  if (d.rim.kind === 'air' && m.middle === 'core' && d.fill < 100) tell(d.fill < 1 ? 'Nothing fills the trough of this rim: a soft tyre sags into it, and its middle leaves the track.' : 'The rib fills ' + n(d.fill, 0) + ' % of the trough and does not stand on its floor. A soft tyre can still sag that far.');
   if (m.middle === 'core' && d.grip > 8) tell('An inside ' + n(d.grip) + ' % smaller is a hard fit, and the tyre gets thinner when it is stretched that far.');
   if (m.middle === 'core' && d.grip > 4 && d.rubber.hardness >= 60) tell('Rubber of ' + n(d.rubber.hardness, 0) + ' Shore stretches less easily. Try a grip of 2 or 3 %.');
   if (d.width - d.bulge - d.rim.width > 4) tell('The tyre is ' + n(d.width - d.bulge - d.rim.width) + ' mm wider than the rim. Its edges are not held and may fold.');
@@ -90,7 +91,7 @@ export function tyreReadme(name: string, d: TyreDesign, L: TyreLayout, files: re
     'NOT YET CAST BY US. This mould comes from calculation and from what other builders report. Cast one tyre before you make a set.',
     '',
     'THE TYRE',
-    'On the rim: ' + n(d.diameter) + ' mm across and ' + n(d.width) + ' mm wide, on a rim of ' + n(d.rim.diameter) + ' × ' + n(d.rim.width) + ' mm, ' + (d.rim.kind === 'flat' ? 'flat.' : 'with a ridge of ' + n(d.rim.ridgeWidth) + ' × ' + n(d.rim.ridgeHeight, 2) + ' mm ' + (d.rim.kind === 'ridge' ? 'round it.' : 'at both edges.')),
+    'On the rim: ' + n(d.diameter) + ' mm across and ' + n(d.width) + ' mm wide, on a rim of ' + n(d.rim.diameter) + ' × ' + n(d.rim.width) + ' mm, ' + (d.rim.kind === 'flat' ? 'flat.' : 'with a ridge of ' + n(d.rim.ridgeWidth) + ' × ' + n(d.rim.ridgeHeight, 2) + ' mm ' + (d.rim.kind === 'edges' ? 'at both edges.' : d.rim.kind === 'ridge' ? 'round it.' : 'round it and a trough in that of ' + n(d.rim.airWidth) + ' × ' + n(d.rim.airDepth) + ' mm. A rib in the tyre fills ' + n(d.fill, 0) + ' % of the trough.')),
     'As it comes out of the mould: ' + n(2 * c.outside, 2) + ' mm across and ' + insideLine(d) + '.' + (c.stretch > 0.05 ? ' Stretched over the rim its wall gets a little thinner; that is allowed for, and so is ' + n(m.truing) + ' mm to sand off all round.' : ''),
     slick ? 'A slick.' : 'Tread ' + n(d.tread.depth) + ' mm deep, ' + d.tread.repeats + ' blocks round. ' + Math.round(L.touching * 100) + ' % of it touches the road.',
     '',
@@ -108,6 +109,6 @@ export function tyreReadme(name: string, d: TyreDesign, L: TyreLayout, files: re
 }
 /** The inside of the cast tyre in words. */
 export function insideLine(d: TyreDesign) {
-  const c = castTyre(d), low = Math.min(...c.inside.map((q) => q[0]));
-  return n(2 * low, 2) + ' mm inside' + (d.rim.kind === 'flat' ? '' : d.rim.kind === 'ridge' ? ', with a channel of ' + n(2 * c.channel, 2) + ' mm for the ridge' : ', and ' + n(2 * c.channel, 2) + ' mm at both edges');
+  const c = castTyre(d), low = d.rim.kind === 'edges' ? Math.min(...c.inside.map((q) => q[0])) : c.bore, rib = d.rim.kind === 'air' && d.fill > 0;
+  return n(2 * low, 2) + ' mm inside' + (d.rim.kind === 'flat' ? '' : d.rim.kind !== 'edges' ? ', with a channel of ' + n(2 * c.channel, 2) + ' mm for the ridge' + (rib ? ' and a rib in it' : '') : ', and ' + n(2 * c.channel, 2) + ' mm at both edges');
 }

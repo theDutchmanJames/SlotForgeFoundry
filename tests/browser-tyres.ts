@@ -49,6 +49,15 @@ try {
   await T.locator('[data-ty-rim="edges"]').click();
   await idle();
   assert.match(await text('[data-ty-cast]'), /at both edges/);
+  // An air rim: its trough has settings of its own, and the rib in the tyre can fill less of it.
+  await T.locator('[data-ty-rim="air"]').click();
+  await idle();
+  assert.match(await text('[data-ty-cast]'), /and a rib in it/);
+  for (const field of ['rim.airWidth', 'rim.airDepth', 'rim.airSlope', 'fill']) assert.equal(await T.locator('[name="' + field + '"]').count(), 1, field);
+  await shot('1-air-rim');
+  await T.locator('[name="fill"]').fill('50');
+  await idle();
+  assert.match(await text('[data-ty-notes]'), /50 % of the trough/);
   await T.locator('[data-ty-rim="flat"]').click();
   await idle();
   assert.equal(await T.locator('[name="rim.ridgeWidth"]').count(), 0);

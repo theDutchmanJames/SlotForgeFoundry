@@ -65,6 +65,8 @@ test('the tyre has a channel that drops over the ridge of the rim, and the core 
     const hole = (s: typeof on, z: number, least: boolean) => { const r = s.slice(z).toPolygons().flat().map(([x, y]) => Math.hypot(x, y)); return least ? Math.min(...r) : Math.max(...r); };
     const w = d.width - d.bulge, mid = w / 2, ridge = hole(on, mid, true), edge = hole(on, (w - rimWidth(d)) / 2 + 0.3, true);
     if (rim.kind === 'ridge') near(ridge - edge, d.rim.ridgeHeight, 0.02);
+    // The rib stands on the floor of the trough.
+    if (rim.kind === 'air') near(ridge - edge, d.rim.ridgeHeight - d.rim.airDepth, 0.02);
     if (rim.kind === 'edges') near(edge - ridge, d.rim.ridgeHeight, 0.02);
     if (rim.kind === 'flat') near(edge, ridge, 0.02);
     near(hole(wheel, mid, false), ridge, 0.05);
@@ -81,6 +83,22 @@ test('the tyre has a channel that drops over the ridge of the rim, and the core 
   }
 });
 const rimWidth = (d: TyreDesign) => d.rim.width;
+
+test('on an air rim the rib fills the trough as far as you set, and the road face stays the size asked for', () => {
+  const air = RIMS.find((r) => r.id === 'air')!.rim, at = (fill: number) => tyre({ width: 12, diameter: 21, rim: air, fill });
+  const rib = (d: TyreDesign) => { const c = castTyre(d); return (c.channel - Math.min(...c.inside.slice(3, -3).map((q) => q[0]))) / (1 - d.grip / 100) * (1 - d.rubber.shrink / 100); };
+  near(rib(at(100)), 2, 1e-6);
+  near(rib(at(50)), 1, 1e-6);
+  // More rubber in the trough is more rubber to pour.
+  const [none, half, full] = [0, 50, 100].map((f) => tyreLayout(at(f)).one);
+  assert.ok(none < half && half < full, [none, half, full].join());
+  assert.match(tyreNotes(at(0), tyreLayout(at(0))).map((n) => n.text).join(), /sags into it/);
+  assert.match(tyreNotes(at(50), tyreLayout(at(50))).map((n) => n.text).join(), /50 % of the trough/);
+  assert.ok(!/trough/.test(tyreNotes(at(100), tyreLayout(at(100))).map((n) => n.text).join()));
+  assert.throws(() => tyre({ width: 12, diameter: 21, rim: { ...air, airWidth: 5.4 } }), /as wide as the ridge/);
+  assert.throws(() => tyre({ width: 12, diameter: 21, rim: { ...air, airSlope: 60 } }), /closes before/);
+  assert.throws(() => tyre({ width: 12, diameter: 21, rim: { ...air, airDepth: 7 } }), /down to the axle/);
+});
 
 test('every ready-made tyre makes a sound mould that fits the plate, without a warning', () => {
   for (const p of TYRE_PRESETS) {

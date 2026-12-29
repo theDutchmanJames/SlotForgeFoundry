@@ -36,6 +36,7 @@ export const RIMS: readonly { id: string; name: string; note: string; rim: Parti
   { id: 'small', name: '15.8 mm', note: 'Small hub, ridge 5 mm', rim: { kind: 'ridge', diameter: 15.8, width: 8.2, ridgeWidth: 5, ridgeHeight: 1.15, ridgeOff: 0 } },
   { id: 'middle', name: '16.5 mm', note: 'Middle hub, ridge 5 mm', rim: { kind: 'ridge', diameter: 16.5, width: 8.2, ridgeWidth: 5, ridgeHeight: 1.1, ridgeOff: 0 } },
   { id: 'large', name: '17.2 mm', note: 'Large hub, ridge 5 mm', rim: { kind: 'ridge', diameter: 17.2, width: 8.2, ridgeWidth: 5, ridgeHeight: 1.1, ridgeOff: 0 } },
+  { id: 'air', name: 'Air rim', note: 'Two rings with a trough between them', rim: { kind: 'air', diameter: 17.2, width: 10, ridgeWidth: 5.6, ridgeHeight: 1.1, ridgeOff: 0, airWidth: 3.8, airDepth: 2, airSlope: 20 } },
   { id: 'wide', name: 'Wide ridge', note: '15 mm, ridge 6.4 mm', rim: { kind: 'ridge', diameter: 15, width: 10.4, ridgeWidth: 6.4, ridgeHeight: 1.1, ridgeOff: 0 } },
   { id: 'narrow', name: 'Narrow ridge', note: '16 mm, ridge 3.5 mm', rim: { kind: 'ridge', diameter: 16, width: 9, ridgeWidth: 3.5, ridgeHeight: 1.1, ridgeOff: 0 } },
   { id: 'edges', name: 'Two edges', note: 'A ridge at both edges', rim: { kind: 'edges', diameter: 15.5, width: 10, ridgeWidth: 1.5, ridgeHeight: 1, ridgeOff: 0 } },

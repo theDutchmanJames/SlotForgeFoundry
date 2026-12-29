@@ -16,6 +16,7 @@ export default [
       <li><b>Export mould</b> gives the STL files, one 3MF with everything on plates, and the steps for this mould in README.txt.</li>
     </ol>
     <p>Measure a rim over the ridge and beside it: half the difference is the height of the ridge. Do not go by the name of a rim; shops round it off.</p>
+    <p>An <b>Air rim</b> has two rings with a trough between them. An ordinary tyre sags into it. Set the trough under <b>Its trough</b>: the tyre then gets a rib inside that fills it and holds the middle up.</p>
     <p>The wall of a tyre gets thinner when it is stretched over its rim. Foundry works out the size to cast, so it comes to your size on the rim. The line under the picture shows it.</p>
     <p class="help-tip"><b>Tip:</b> nobody can say beforehand how tight a tyre has to sit: it depends on the rubber. Leave the two spare cores on, cast one tyre with each, and keep the one that holds.</p>`,
   },

@@ -11,8 +11,11 @@ import { checkTread, SLICK, type Tread } from './tyre-tread.ts';
 import type { Vec2 } from '../types.ts';
 
 export interface TyreRim {
-  /** ridge: raised round its middle, as most are. edges: raised at both edges. flat: neither. */
-  kind: 'ridge' | 'edges' | 'flat';
+  /**
+   * ridge: raised round its middle, as most are. air: that ridge with a trough
+   * in it, so two rings carry the tyre. edges: raised at both edges. flat: neither.
+   */
+  kind: 'ridge' | 'air' | 'edges' | 'flat';
   /** Over the ridge, as makers give it, mm. */
   diameter: number;
   width: number;
@@ -22,6 +25,10 @@ export interface TyreRim {
   ridgeHeight: number;
   /** How far the ridge lies from the middle, to the outside of the car. */
   ridgeOff: number;
+  /** The trough of an air rim: its width at the top, its depth below the ridge, how far its walls lean, degrees. */
+  airWidth: number;
+  airDepth: number;
+  airSlope: number;
   axle: number;
 }
 export interface TyreRubber {
@@ -71,6 +78,8 @@ export interface TyreDesign {
   rim: TyreRim;
   /** How much smaller the tyre is inside than the rim, %. */
   grip: number;
+  /** Air rim: how much of the trough a rib in the tyre fills, %. At 100 it stands on the floor. */
+  fill: number;
   tread: Tread;
   rubber: TyreRubber;
   mould: TyreMould;
@@ -79,7 +88,7 @@ export interface TyreDesign {
 /** Least, most and step of every number, in mm unless it says otherwise. */
 export const TYRE_LIMITS = {
   diameter: [6, 80, 0.1], width: [2, 50, 0.1], crown: [0, 3, 0.1], shoulder: [0, 8, 0.1], bulge: [0, 2.5, 0.1], grip: [0, 15, 0.5],
-  'rim.diameter': [3, 70, 0.1], 'rim.width': [1.5, 50, 0.1], 'rim.ridgeWidth': [0.5, 40, 0.1], 'rim.ridgeHeight': [0.2, 4, 0.05], 'rim.ridgeOff': [-15, 15, 0.1], 'rim.axle': [1, 6, 0.01],
+  'rim.diameter': [3, 70, 0.1], 'rim.width': [1.5, 50, 0.1], 'rim.ridgeWidth': [0.5, 40, 0.1], 'rim.ridgeHeight': [0.2, 4, 0.05], 'rim.ridgeOff': [-15, 15, 0.1], 'rim.airWidth': [0.6, 40, 0.1], 'rim.airDepth': [0.2, 10, 0.1], 'rim.airSlope': [0, 60, 1], fill: [0, 100, 5], 'rim.axle': [1, 6, 0.01],
   'rubber.hardness': [10, 80, 1], 'rubber.shrink': [0, 5, 0.1], 'rubber.density': [0.8, 1.6, 0.01], 'rubber.ratio': [1, 200, 1],
   'mould.count': [1, 8, 1], 'mould.truing': [0, 2, 0.1], 'mould.cut': [0, 5, 0.1], 'mould.wall': [2.5, 15, 0.5], 'mould.play': [0, 0.6, 0.05], 'mould.line': [0.1, 1, 0.05], 'mould.hubBore': [1.5, 6, 0.1],
 } as const satisfies Record<string, readonly [number, number, number]>;
@@ -87,7 +96,7 @@ export type TyreKey = keyof typeof TYRE_LIMITS;
 /** What each number is called on the page and in messages. */
 export const TYRE_NAMES: Record<TyreKey, string> = {
   diameter: 'Diameter', width: 'Width', crown: 'Crown', shoulder: 'Rounded edges', bulge: 'Bulge of the sidewall', grip: 'Grip',
-  'rim.diameter': 'Rim diameter', 'rim.width': 'Rim width', 'rim.ridgeWidth': 'Ridge width', 'rim.ridgeHeight': 'Ridge height', 'rim.ridgeOff': 'Ridge off the middle', 'rim.axle': 'Axle',
+  'rim.diameter': 'Rim diameter', 'rim.width': 'Rim width', 'rim.ridgeWidth': 'Ridge width', 'rim.ridgeHeight': 'Ridge height', 'rim.ridgeOff': 'Ridge off the middle', 'rim.airWidth': 'Trough width', 'rim.airDepth': 'Trough depth', 'rim.airSlope': 'Slope of its walls', fill: 'Rib fills the trough', 'rim.axle': 'Axle',
   'rubber.hardness': 'Hardness', 'rubber.shrink': 'Shrinks by', 'rubber.density': 'Weight per ml', 'rubber.ratio': 'Part B to 100 of part A',
   'mould.count': 'Tyres at once', 'mould.truing': 'Extra to sand off', 'mould.cut': 'Extra to cut off', 'mould.wall': 'Wall', 'mould.play': 'Play between parts', 'mould.line': 'Printed line', 'mould.hubBore': 'Hole in the sanding hub',
 };
@@ -99,8 +108,8 @@ export const RUBBERS: Record<TyreRubber['kind'], TyreRubber> = {
 };
 export const TYRE_DEFAULTS: TyreDesign = {
   version: 1, diameter: 20, width: 10.5, crown: 0, shoulder: 0.5, bulge: 0.5,
-  rim: { kind: 'ridge', diameter: 16.5, width: 8.2, ridgeWidth: 5, ridgeHeight: 1.1, ridgeOff: 0, axle: 2.38 },
-  grip: 4, tread: SLICK, rubber: RUBBERS.urethane,
+  rim: { kind: 'ridge', diameter: 16.5, width: 8.2, ridgeWidth: 5, ridgeHeight: 1.1, ridgeOff: 0, airWidth: 3.6, airDepth: 2, airSlope: 20, axle: 2.38 },
+  grip: 4, fill: 100, tread: SLICK, rubber: RUBBERS.urethane,
   mould: { way: 'print', middle: 'core', count: 4, split: 'auto', truing: 0.3, cut: 1.5, wall: 4, play: 0.2, line: 0.4, spares: true, hub: true, hubBore: 3 },
 };
 
@@ -125,7 +134,7 @@ export function checkTyre(raw: any): TyreDesign {
   one(d.mould.way, ['print', 'silicone'], 'a mould that is printed, or one of silicone');
   one(d.mould.middle, ['core', 'rim'], 'a printed core or your own rim');
   one(d.mould.split, ['auto', 'one', 'two'], 'one piece or two halves');
-  one(d.rim.kind, ['ridge', 'edges', 'flat'], 'the shape of the rim');
+  one(d.rim.kind, ['ridge', 'air', 'edges', 'flat'], 'the shape of the rim');
   for (const on of [d.mould.spares, d.mould.hub]) if (typeof on !== 'boolean') throw Error('This tyre has a setting that is neither on nor off.');
   const wall = (d.diameter - d.rim.diameter) / 2, treadless = wall - depthOf(d);
   if (wall < 0.8) throw Error('The tyre is ' + mm(Math.max(0, wall)) + ' mm thick on this rim. Make it at least 0.8 mm: a larger tyre or a smaller rim.');
@@ -138,7 +147,12 @@ export function checkTyre(raw: any): TyreDesign {
   if (r.kind !== 'flat') {
     if (ridges > Math.min(r.width, body) - 0.8) throw Error((r.kind === 'edges' ? 'The two ridges are' : 'The ridge is') + ' as wide as the rim or the tyre. Make ' + (r.kind === 'edges' ? 'them' : 'it') + ' narrower, or choose a flat rim.');
     if (r.ridgeHeight > r.diameter / 2 - r.axle / 2 - 1) throw Error('The ridge is higher than the rim is thick. Measure it again: most are about 1.1 mm high.');
-    if (r.kind === 'ridge' && Math.abs(r.ridgeOff) > (Math.min(r.width, body) - r.ridgeWidth) / 2 - 0.3) throw Error('The ridge lies partly off the rim. Move it nearer to the middle.');
+    if ((r.kind === 'ridge' || r.kind === 'air') && Math.abs(r.ridgeOff) > (Math.min(r.width, body) - r.ridgeWidth) / 2 - 0.3) throw Error('The ridge lies partly off the rim. Move it nearer to the middle.');
+  }
+  if (r.kind === 'air') {
+    if (r.airWidth > r.ridgeWidth - 0.6) throw Error('The trough is as wide as the ridge. Leave a ring of at least 0.3 mm on each side of it.');
+    if (r.airDepth > r.diameter / 2 - r.axle / 2 - 1.2) throw Error('The trough goes down to the axle. Measure its depth again, from the top of the ridge.');
+    if (r.airWidth - 2 * r.airDepth * Math.tan((r.airSlope * Math.PI) / 180) < 0.2) throw Error('With walls that lean this far the trough closes before it is this deep. Make the slope or the depth less.');
   }
   if (d.mould.middle === 'rim') {
     if (d.mould.way === 'silicone') throw Error('Casting on your own rim works in a printed mould only.');
@@ -176,10 +190,16 @@ const LOOSE = 0.2;
  * The rim along the tyre: its radius at each height, 0 the side you see.
  * Past the edge of the rim the tyre runs on at the same height.
  * more: how much wider than the ridge, for the channel in the tyre.
+ * fill: how much of the trough of an air rim is filled, 0 to 1, for the rib in it.
  */
-export function rimProfile(d: TyreDesign, more = 0): Vec2[] {
+export function rimProfile(d: TyreDesign, more = 0, fill?: number): Vec2[] {
   const r = d.rim, w = d.width - d.bulge, top = r.diameter / 2, low = top - r.ridgeHeight, c = w / 2;
   if (r.kind === 'flat') return [[top, 0], [top, w]];
+  if (r.kind === 'air') {
+    const h = (r.ridgeWidth + more) / 2, m = c - r.ridgeOff, a = Math.max(0.1, (r.airWidth - (fill === undefined ? 0 : more)) / 2), deep = r.airDepth * (fill ?? 1), floor = Math.max(0.05, a - deep * Math.tan((r.airSlope * Math.PI) / 180));
+    const trough: Vec2[] = deep > 0.02 ? [[top, m - a], [top - deep, m - floor], [top - deep, m + floor], [top, m + a]] : [];
+    return [[low, 0], [low, m - h], [top, m - h], ...trough, [top, m + h], [low, m + h], [low, w]];
+  }
   const half = r.kind === 'ridge' ? (r.ridgeWidth + more) / 2 : (r.width - 2 * r.ridgeWidth - more) / 2, m = c - (r.kind === 'ridge' ? r.ridgeOff : 0);
   const [ends, middle] = r.kind === 'ridge' ? [low, top] : [top, low];
   return [[ends, 0], [ends, m - half], [middle, m - half], [middle, m + half], [ends, m + half], [ends, w]];
@@ -193,7 +213,8 @@ const meanSquare = (p: readonly Vec2[]) => p.slice(1).reduce((sum, q, i) => sum 
  */
 export function castTyre(d: TyreDesign, grip = d.grip): CastTyre {
   const own = d.mould.middle === 'rim' && d.mould.way === 'print', k = own ? 1 : 1 - grip / 100;
-  const rim = rimProfile(d), inside = rimProfile(d, own ? 0 : LOOSE).map(([r, z]): Vec2 => [r * k, z]), road = d.diameter / 2 + d.mould.truing;
+  // On the rim the tyre lies against it, but for the part of a trough its rib leaves open.
+  const fill = own ? 1 : d.fill / 100, rim = rimProfile(d, 0, fill), inside = rimProfile(d, own ? 0 : LOOSE, fill).map(([r, z]): Vec2 => [r * k, z]), road = d.diameter / 2 + d.mould.truing;
   const outside = Math.sqrt(road ** 2 - meanSquare(rim) * (1 - k * k)), wall = road - Math.sqrt(meanSquare(rim)), thick = (outside - Math.sqrt(meanSquare(rim)) * k) / wall;
   const s = 1 / (1 - d.rubber.shrink / 100), grow = own ? 1 : s;
   return {

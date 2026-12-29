@@ -44,9 +44,10 @@ export function rimPicture(d: TyreDesign, sizes = false) {
   let marks = '';
   if (sizes) {
     const text = (x: number, y: number, s: string, anchor = 'middle') => `<text x="${f(x)}" y="${f(y)}" text-anchor="${anchor}">${s}</text>`, across = (a: number, b: number, y: number) => `<path d="M${f(a)} ${f(y)}H${f(b)}M${f(a)} ${f(y - 0.25)}v.5M${f(b)} ${f(y - 0.25)}v.5"/>`;
-    const r = d.rim, m = c.width / 2 - (r.kind === 'ridge' ? r.ridgeOff : 0), y = R - foot;
+    const r = d.rim, m = c.width / 2 - (r.kind === 'ridge' || r.kind === 'air' ? r.ridgeOff : 0), y = R - foot;
     marks = '<g class="ty-marks">' + across(side, side + r.width, y + 0.55) + text(side + r.width / 2, y + 1.75, 'rim ' + f(r.width)) +
-      (r.kind === 'ridge' ? across(m - r.ridgeWidth / 2, m + r.ridgeWidth / 2, y - 0.75) + text(m, y - 1, 'ridge ' + f(r.ridgeWidth)) : '') + '</g>';
+      (r.kind === 'air' ? '<g class="on-tyre">' + across(m - r.airWidth / 2, m + r.airWidth / 2, R - r.diameter / 2 - 0.45) + text(m, R - r.diameter / 2 - 0.85, 'trough ' + f(r.airWidth)) + '</g>' : '') +
+      (r.kind === 'ridge' ? '<g class="on-rim">' + across(m - r.ridgeWidth / 2, m + r.ridgeWidth / 2, y - 0.5) + text(m, y - 0.85, 'ridge ' + f(r.ridgeWidth)) + '</g>' : '') + '</g>';
   }
   return `<svg class="ty-cut" viewBox="${f(left - more)} -0.2 ${f(w)} ${f(h)}" aria-hidden="true"><path class="ty-cut-rim" d="${rim}"/><path class="ty-cut-tyre" d="${tyre}"/>${marks}</svg>`;
 }
