@@ -1,3 +1,4 @@
+import { buildTyre, buildTyreMould, tyreLayout, type TyrePart } from './geometry/tyre-mould.ts';
 import { artPreviewSolids, buildArtSolids } from './geometry/art-solid.ts';
 import { mouldHalves, type MouldOp } from './geometry/mould.ts';
 import { copyMatrices, replacesPart, type CopiesOp } from './geometry/copies.ts';
@@ -1090,6 +1091,35 @@ export function createEngine(wasm: Wasm) {
         for (const p of parts) p.solid.delete();
       }
     }),
+    // A tyre on its rim and the parts of its mould, for the 3D view, and what the page tells about them.
+    tyreParts: ({ tyre, plate }: Posted) => {
+      const layout = tyreLayout(tyre, plate), worn = buildTyre(wasm, tyre);
+      let mould: TyrePart[] = [];
+      try {
+        mould = buildTyreMould(wasm, tyre, plate);
+        const describe = (parts: TyrePart[]) => describeParts(parts, { plate }).map((p, i) => ({ ...p, quantity: parts[i].quantity, copies: parts[i].copies ?? [], apart: parts[i].apart, size: parts[i].solid.boundingBox(), volume: parts[i].solid.volume() }));
+        return { layout, worn: describe(worn), mould: describe(mould) };
+      } finally {
+        for (const p of [...worn, ...mould]) p.solid.delete();
+      }
+    },
+    // The mould as STL files, each part as it prints, standing on the plate.
+    tyreKit: ({ tyre, plate }: Posted) => {
+      const parts = buildTyreMould(wasm, tyre, plate);
+      try {
+        return parts.map((part) => {
+          const turned = part.flip ? part.solid.rotate([180, 0, 0]) : part.solid.translate([0, 0, 0]), { min } = turned.boundingBox(), printed = turned.translate([-min[0], -min[1], -min[2]]);
+          turned.delete();
+          try {
+            return { id: part.id, name: part.name, quantity: part.quantity, size: [...printed.boundingBox().max], bytes: encodeSTL(printed, 'SlotForge Foundry tyre mould | ' + part.name + ' | millimetres') };
+          } finally {
+            printed.delete();
+          }
+        });
+      } finally {
+        for (const p of parts) p.solid.delete();
+      }
+    },
     // The ground round the track: each one's outline and pieces on the plan, or why it cannot be made.
     // Those before it in the list keep their place: the next stays clear of them.
     groundPlans: ({ grounds, site, plate }: Posted) => {

@@ -41,7 +41,8 @@ const SQL = await initSqlJs();
 // A real library from before version 5 has only the pack tables.
 // A library as an earlier version made it, without the tables added since.
 function asVersion(db: Database, version: number) {
-  db.run('DROP TABLE buildings');
+  db.run('DROP TABLE tyres');
+  if (version < 6) db.run('DROP TABLE buildings');
   if (version < 5) db.run('DROP TABLE layouts; DROP TABLE stl_parts');
   db.run('PRAGMA user_version=' + version);
 }
@@ -298,7 +299,8 @@ test('restores SQL data only after checking the file, schema, references, dimens
     }
   }
   rejects('PRAGMA application_id=1234', /SlotForge/);
-  rejects('PRAGMA user_version=7', /SlotForge/);
+  rejects('PRAGMA user_version=8', /SlotForge/);
+  rejects('PRAGMA user_version=6', /SlotForge/);
   rejects('PRAGMA user_version=5', /SlotForge/);
   rejects('PRAGMA user_version=4', /SlotForge/);
   rejects('PRAGMA user_version=1', /SlotForge/);
@@ -991,6 +993,33 @@ test('buildings are kept with their settings, renamed and deleted, and refused w
   assert.throws(() => renameBuilding(db, crypto.randomUUID(), 'X'), /no longer exists/);
   deleteBuilding(db, id);
   assert.equal(readBuildings(db).length, 0);
+});
+
+test('the tyres shelf keeps, renames and deletes; a backup from before it leaves it in place', async (t) => {
+  const { saveTyre, readTyre, readTyres, renameTyre, deleteTyre } = await import('../src/library-database.ts');
+  const { TYRE_PRESETS } = await import('../src/tyre-presets.ts');
+  const db = dbFor(t, true), id = saveTyre(db, { name: ' Rally ', tyre: TYRE_PRESETS[6].tyre, updated: 5 });
+  assert.deepEqual(readTyre(db, id), { id, name: 'Rally', tyre: TYRE_PRESETS[6].tyre, updated: 5 });
+  saveTyre(db, { id, name: 'Rally', tyre: { ...TYRE_PRESETS[6].tyre, width: 9 }, updated: 6 });
+  assert.equal(readTyres(db).length, 1);
+  assert.equal(readTyre(db, id).tyre.width, 9);
+  assert.throws(() => saveTyre(db, { name: 'Bad', tyre: { diameter: 2 } }), /Diameter/);
+  const restored = inspectLibraryBytes(SQL, db.export());
+  assert.equal(restored.tyres!.length, 1);
+  const older = dbFor(t, true);
+  asVersion(older, 6);
+  const fromOlder = inspectLibraryBytes(SQL, older.export());
+  assert.equal(fromOlder.tyres, undefined);
+  assert.ok(fromOlder.buildings);
+  replaceLibrary(db, fromOlder);
+  assert.equal(readTyres(db).length, 1);
+  const fresh = dbFor(t, true);
+  replaceLibrary(fresh, restored);
+  assert.deepEqual(readTyres(fresh).map((x) => x.name), ['Rally']);
+  renameTyre(db, id, 'Gravel');
+  assert.equal(readTyre(db, id).name, 'Gravel');
+  deleteTyre(db, id);
+  assert.throws(() => readTyre(db, id), /no longer exists/);
 });
 
 test('a full backup restores the buildings; a backup from before them leaves them in place', async (t) => {

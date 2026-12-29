@@ -6,6 +6,7 @@ import START from './help/start.ts';
 import TRACK from './help/track.ts';
 import PLANNER from './help/planner.ts';
 import BUILDINGS from './help/buildings.ts';
+import TYRES from './help/tyres.ts';
 import CREATE from './help/create.ts';
 import PART from './help/part.ts';
 import FACE from './help/face.ts';
@@ -35,6 +36,7 @@ export const GROUPS: HelpGroup[] = [
   { id: 'track', title: 'Track Set', words: 'Packs, pieces, slots, borders and joints', topics: TRACK },
   { id: 'planner', title: 'Track Planner', words: 'A whole track from pieces, bridges and pits', topics: PLANNER },
   { id: 'buildings', title: 'Buildings', words: 'Buildings beside the track, as kits', topics: BUILDINGS },
+  { id: 'tyres', title: 'Tyres', words: 'Moulds to cast slot car tyres in', topics: TYRES },
   { id: 'create', title: 'STL Edit · create', words: 'New shapes, sketches and drawings', topics: CREATE },
   { id: 'part', title: 'STL Edit · the part', words: 'Move, cut, stretch, round and combine', topics: PART },
   { id: 'face', title: 'STL Edit · faces', words: 'What you can do with a face, edge or hole', topics: FACE },
@@ -61,7 +63,7 @@ export function topicOfTool(tool: string): string {
 }
 
 // The tools an article can open by itself; the others need a face, a file or a drawing first.
-const PAGES = ['home', 'library', 'settings', 'planner', 'buildings'];
+const PAGES = ['home', 'library', 'settings', 'planner', 'buildings', 'tyres'];
 const PART_TOOLS = ['select', 'primitive', 'transform', 'trim-top', 'split', 'stretch-section', 'feature-pattern', 'reshape', 'mould', 'simplify', 'copies'];
 export function opensFromHelp(tool: string): boolean {
   return PAGES.includes(tool) || tool.startsWith('track/') || PART_TOOLS.some((t) => tool === 'editor/' + t);

@@ -1,0 +1,79 @@
+/* The Tyres page, in the frame of Buildings (buildings.css). */
+.ty-now { display: grid; flex: none; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 11px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.ty-now b, .ty-now small, .ty-list b, .ty-list small { display: block; overflow-wrap: anywhere; }
+.ty-now b { font-size: var(--fs-md); }
+.ty-now small, .ty-list small { color: var(--muted); font-size: var(--fs-xs); }
+.ty-lists { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.ty-list { display: grid; gap: 2px; padding: 4px 8px 10px; }
+#app .ty-list button { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 11px; min-height: 48px; padding: 6px; border: 1px solid transparent; border-radius: var(--r-md); background: none; color: var(--ink); text-align: left; }
+#app .ty-list button:hover { background: var(--quiet-hover); }
+#app .ty-list button[aria-pressed='true'] { border-color: var(--accent); background: var(--sel); }
+.ty-list b { font-size: var(--fs-sm); font-weight: 600; }
+.ty-tread { display: block; width: 100%; height: 30px; border-radius: 5px; }
+.ty-pic { display: block; width: 100%; }
+.ty-rim { fill: #b9bdc5; }
+.ty-hole { fill: #3a3c42; }
+.ty-road { fill: #3a3c42; }
+.ty-grooves { fill: none; stroke: #0d0e10; stroke-linecap: butt; stroke-linejoin: round; }
+.ty-notes { max-height: 210px; padding: 10px 14px 12px; overflow: auto; scrollbar-width: thin; }
+.ty-notes p { display: flex; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+.ty-notes p:last-child { margin: 0; }
+.ty-notes .warn { color: var(--warn-text); }
+.ty-notes .i { flex: none; width: 15px; height: 15px; color: var(--good); }
+
+/* ---- The middle ---- */
+.ty .ty-views { width: auto; }
+#app .ty-views button { padding: 0 12px; }
+.ty .bd-model[hidden], .ty-build[hidden] { display: none; }
+.ty-key { position: absolute; z-index: 2; top: 60px; left: 14px; display: grid; gap: 5px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); font-size: var(--fs-xs); }
+.ty-key[hidden] { display: none; }
+.ty-key span { display: flex; align-items: center; gap: 8px; }
+.ty-key i { width: 11px; height: 11px; border-radius: 3px; }
+.bd-stage.drawing .ty-build { position: absolute; z-index: 2; inset: 58px 0 38% 0; display: flex; flex-direction: column; gap: 9px; padding: 0 16px 8px; }
+.bd-stage.drawing .bd-model { inset: 62% 0 0 0; border-top: 1px solid var(--line); }
+.ty-tools { display: flex; flex: none; flex-wrap: wrap; gap: 7px; }
+.ty-tools span { flex: 1; }
+#app .ty-tools button { min-height: 34px; padding: 0 12px; background: var(--panel); font-size: var(--fs-sm); font-weight: 550; }
+#app .ty-tools button[aria-pressed='true'] { border-color: var(--accent); background: var(--sel); }
+.ty-tools button:disabled { opacity: .42; }
+.ty-draw { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); touch-action: none; }
+.ty-draw:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ty-draw.drawing { cursor: crosshair; }
+.ty-aside rect { fill: var(--panel); opacity: .82; }
+.ty-other rect { fill: var(--canvas); opacity: .5; }
+.ty-block { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ty-mirror { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+.ty-own { fill: none; stroke: transparent; stroke-linecap: butt; stroke-linejoin: round; cursor: grab; }
+.ty-draw.drawing .ty-own { pointer-events: none; }
+.ty-own:hover { stroke: rgb(255 255 255 / .22); }
+.ty-own[data-on], .ty-new { fill: none; stroke: var(--accent); stroke-linecap: butt; stroke-linejoin: round; opacity: .75; }
+.ty-dot { fill: #fff; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
+.ty-draw.drawing .ty-dot { pointer-events: none; }
+.ty-hint { flex: none; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ty .bd-centre > footer b { font-variant-numeric: tabular-nums; }
+
+/* ---- Right ---- */
+.ty-pick { margin: 6px 0 10px; }
+#app .ty-pick button { min-height: 34px; }
+.ty-treads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#app .ty-treads button { display: grid; gap: 6px; min-height: 0; padding: 7px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--inset); color: var(--ink); font-size: var(--fs-xs); font-weight: 600; text-align: center; }
+#app .ty-treads button:hover { border-color: var(--muted); }
+#app .ty-treads button[aria-pressed='true'] { border-color: var(--accent); background: var(--sel); }
+.ty-treads .ty-tread { height: 42px; }
+#app .ty-wide { justify-content: center; width: 100%; margin-top: 9px; }
+.ty-facts { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.ty-facts b { color: var(--ink); }
+.ty-groove { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+#app .ty-groove > button:first-child { flex: 1; min-width: 0; min-height: 32px; padding: 0 8px; border: 1px solid transparent; background: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; }
+#app .ty-groove > button:first-child:hover { background: var(--quiet-hover); }
+#app .ty-groove[data-on] > button:first-child { border-color: var(--accent); background: var(--sel); }
+.ty-groove label { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+#app .ty-groove input { width: 54px; height: 32px; padding: 0 5px; text-align: right; }
+#app .ty-x { width: 30px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; }
+#app .ty-x:hover { color: var(--ink); }
+.ty-mix { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.ty-mix th { padding: 5px 0; font-weight: 400; text-align: left; }
+.ty-mix td { padding: 5px 0; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+#tyres-page { position: relative; flex: 1; min-height: 0; background: var(--panel); }
+#app .ty .bd-form > .property-scroll { padding: 0 16px 18px; }
+@media (max-width: 900px) { #tyres-page { overflow: auto; } }

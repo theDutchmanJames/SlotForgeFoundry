@@ -5,7 +5,7 @@ import './library-page.css';
 import { helpPill } from './help-pill.ts';
 import { esc, fmt, icon } from './ui.ts';
 import { trackThumbnail } from './library-view.ts';
-import type { LayoutSummary, SavedBuilding, StlPartSummary, StlSource, TrackPack } from './library-database.ts';
+import type { LayoutSummary, SavedBuilding, SavedTyre, StlPartSummary, StlSource, TrackPack } from './library-database.ts';
 import type { TrackLibrary } from './library-store.ts';
 import type { PackRules } from './track-pack-rules.ts';
 
@@ -15,6 +15,7 @@ export interface LibraryShelves {
   layouts: LayoutSummary[];
   parts: StlPartSummary[];
   buildings: SavedBuilding[];
+  tyres: SavedTyre[];
 }
 /** One action of a Library card: true when the shelves must be read again. */
 export type LibraryHandler = (id: string | undefined, data: LibraryShelves) => unknown;
@@ -129,15 +130,33 @@ function buildingCard(saved: SavedBuilding) {
 </article>`;
 }
 
+function tyreCard({ id, name, tyre: t, updated }: SavedTyre) {
+  return `<article class="lp-card">
+  <div class="lp-pic lp-icon">${icon('tyre')}</div>
+  <div class="lp-body">
+    <div class="sf-eyebrow">Tyre mould</div>
+    <h3>${esc(name)}</h3>
+    <div class="lp-chips"><span>${esc(fmt(t.diameter) + ' × ' + fmt(t.width) + ' mm')}</span><span>${esc(fmt(t.rim.diameter) + ' mm rim')}</span><span>${esc(when(updated))}</span></div>
+  </div>
+  <div class="lp-foot">
+    <button type="button" class="sf-btn sm soft" data-lp="open-tyre" data-id="${esc(id)}">${icon('open')}Open</button>
+    <span class="lp-sp"></span>
+    ${tool('rename-tyre', id, 'Rename', 'pencil')}
+    ${tool('delete-tyre', id, 'Delete', 'close', true)}
+  </div>
+</article>`;
+}
+
 export function renderLibraryPage({
   shelf,
   packs,
   layouts,
   parts,
   buildings = [],
+  tyres = [],
   error,
-}: Omit<LibraryShelves, 'buildings'> & { shelf: string; buildings?: SavedBuilding[]; error?: string }) {
-  const counts = { packs: packs.length, layouts: layouts.length, parts: parts.length, buildings: buildings.length };
+}: Omit<LibraryShelves, 'buildings' | 'tyres'> & { shelf: string; buildings?: SavedBuilding[]; tyres?: SavedTyre[]; error?: string }) {
+  const counts = { packs: packs.length, layouts: layouts.length, parts: parts.length, buildings: buildings.length, tyres: tyres.length };
   const tab = (id: keyof typeof counts, label: string) =>
     `<button type="button" data-lp-shelf="${id}" aria-pressed="${shelf === id}">${label} <b>${counts[id]}</b></button>`;
   const body =
@@ -147,6 +166,9 @@ export function renderLibraryPage({
       : shelf === 'buildings'
         ? buildings.map(buildingCard).join('') ||
           '<p class="lp-empty">No buildings yet. On the Buildings page, choose Save to Library.</p>'
+      : shelf === 'tyres'
+        ? tyres.map(tyreCard).join('') ||
+          '<p class="lp-empty">No tyres yet. On the Tyres page, choose Save to Library.</p>'
       : shelf === 'parts'
         ? parts.map((p) => partCard(p, parts, packs)).join('') ||
           '<p class="lp-empty">No STL parts yet. In STL Edit, choose Save to Library.</p>'
@@ -156,7 +178,7 @@ export function renderLibraryPage({
   <div class="lp-head">
     <div><div class="sf-eyebrow">On this device</div><h1>Library</h1></div>
     <span class="lp-sp"></span>
-    <div class="lp-shelves" role="group" aria-label="Shelf">${tab('packs', 'Track packs')}${tab('layouts', 'Layouts')}${tab('parts', 'STL parts')}${tab('buildings', 'Buildings')}</div>
+    <div class="lp-shelves" role="group" aria-label="Shelf">${tab('packs', 'Track packs')}${tab('layouts', 'Layouts')}${tab('parts', 'STL parts')}${tab('buildings', 'Buildings')}${tab('tyres', 'Tyres')}</div>
     <button type="button" class="sf-btn soft" data-action="packs-dialog">${icon('save')}Backup and restore…</button>
     ${helpPill('library')}
   </div>
@@ -254,13 +276,13 @@ export function createLibraryPage({
   onError?: (err: unknown) => void;
 }) {
   let shelf = 'packs';
-  let data: LibraryShelves = { packs: [], layouts: [], parts: [], buildings: [] };
+  let data: LibraryShelves = { packs: [], layouts: [], parts: [], buildings: [], tyres: [] };
   async function show(next?: string) {
     if (next) shelf = next;
     try {
       const s = await store();
-      const [packs, layouts, parts, buildings] = await Promise.all([s.list(), s.layouts(), s.stlParts(), s.buildings()]);
-      data = { packs, layouts, parts, buildings };
+      const [packs, layouts, parts, buildings, tyres] = await Promise.all([s.list(), s.layouts(), s.stlParts(), s.buildings(), s.tyres()]);
+      data = { packs, layouts, parts, buildings, tyres };
       host.innerHTML = renderLibraryPage({ shelf, ...data });
     } catch (err) {
       host.innerHTML = renderLibraryPage({ shelf, packs: [], layouts: [], parts: [], error: 'The Library could not be opened: ' + (err as Error).message });

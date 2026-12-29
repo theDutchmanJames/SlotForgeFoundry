@@ -38,6 +38,11 @@ import {
   saveBuilding,
   renameBuilding,
   deleteBuilding,
+  readTyres,
+  readTyre,
+  saveTyre,
+  renameTyre,
+  deleteTyre,
 } from './library-database.ts';
 import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
 import type { LibraryProfile } from './library-profile.ts';
@@ -260,6 +265,11 @@ export async function openTrackLibrary() {
     saveBuilding: (building: Parameters<typeof saveBuilding>[1]) => write((db) => saveBuilding(db, building)),
     renameBuilding: (id: string, name: string) => write((db) => renameBuilding(db, id, name)),
     deleteBuilding: (id: string) => write((db) => deleteBuilding(db, id)),
+    tyres: () => access(SQL, 'read', readTyres),
+    tyre: (id: string) => access(SQL, 'read', (db) => readTyre(db, id)),
+    saveTyre: (tyre: Parameters<typeof saveTyre>[1]) => write((db) => saveTyre(db, tyre)),
+    renameTyre: (id: string, name: string) => write((db) => renameTyre(db, id, name)),
+    deleteTyre: (id: string) => write((db) => deleteTyre(db, id)),
     exportBytes: () => access(SQL, 'read', (db) => db.export()),
     inspectBytes: (bytes: Uint8Array) => inspectLibraryBytes(SQL, bytes),
     importBytes: async (

@@ -70,6 +70,7 @@ import { clipTypeFromSTL } from './geometry/fork-clip.ts';
 import { SCREW_SIDE_FIELDS } from './geometry/screw-clip.ts';
 import { fitPlate } from './geometry/plate.ts';
 import { customTrackPlan } from './custom-track.ts';
+import { createTyresPage } from './tyres-page.ts';
 import { isCircuitFile, readCircuitFile, type CircuitBezier } from './circuit-file.ts';
 import { defaultTrack, jointSampleChoices } from './track.ts';
 import { openCustomTrackEditor } from './custom-track-editor.ts';
@@ -1832,7 +1833,7 @@ actions['theme-dark'] = () => chooseTheme('dark');
 let planner: ReturnType<typeof createPlanner> | undefined, planning = false;
 let home: ReturnType<typeof createHome> | undefined, homeOpen = false;
 function markNav(key: string) {
-  for (const k of ['mode-home', 'mode-library', 'mode-settings', 'mode-track', 'mode-editor', 'mode-planner', 'mode-buildings']) {
+  for (const k of ['mode-home', 'mode-library', 'mode-settings', 'mode-track', 'mode-editor', 'mode-planner', 'mode-buildings', 'mode-tyres']) {
     const b = $('[data-action="' + k + '"]')!;
     b.classList.toggle('active', k === key);
     b.setAttribute('aria-pressed', String(k === key));
@@ -1957,6 +1958,7 @@ async function showBuildingsPage(savedId?: string, presetId?: string) {
   else await buildingsPage.show();
 }
 function leaveBuildingsPage() {
+  leaveTyresPage();
   if (!buildingsOpen) return;
   buildingsOpen = false;
   $('#buildings-page')!.hidden = true;
@@ -1969,6 +1971,39 @@ function leaveBuildingsPage() {
   render();
 }
 actions['mode-buildings'] = () => showBuildingsPage();
+
+// Tyres covers the workspace as Buildings does: a tyre and the mould to cast it in.
+let tyresPage: ReturnType<typeof createTyresPage> | undefined,
+  tyresOpen = false;
+async function showTyresPage(savedId?: string) {
+  leavePlanner();
+  leaveHome();
+  leaveLibraryPage();
+  if (!tyresOpen) {
+    tyresOpen = true;
+    $('.workspace')!.hidden = true;
+    $('.statusbar')!.classList.add('brand-only');
+    $('#tyres-page')!.hidden = false;
+    document.body.classList.add('at-home');
+  }
+  markNav('mode-tyres');
+  tyresPage ??= createTyresPage({ host: $('#tyres-page')!, call, store: openTrackLibrary, download, notice, plate: () => loadSettings().plate });
+  if (typeof savedId === 'string') await tyresPage.open(savedId);
+  else await tyresPage.show();
+}
+function leaveTyresPage() {
+  if (!tyresOpen) return;
+  tyresOpen = false;
+  $('#tyres-page')!.hidden = true;
+  $('.workspace')!.hidden = false;
+  $('.statusbar')!.classList.remove('brand-only');
+  document.body.classList.remove('at-home');
+  const nav = $('[data-action="mode-tyres"]')!;
+  nav.classList.remove('active');
+  nav.setAttribute('aria-pressed', 'false');
+  render();
+}
+actions['mode-tyres'] = () => showTyresPage();
 
 // Settings covers the workspace too. Changes save as they are made.
 function showSettingsPage() {
@@ -2481,8 +2516,24 @@ const libraryHandlers = {
     await (await openTrackLibrary()).deleteBuilding(id);
     return true;
   },
+  'open-tyre': (id: string) => showTyresPage(id),
+  async 'rename-tyre'(id: string, { tyres }: LibraryShelves) {
+    const tyre = tyres.find((t) => t.id === id)!; // its card was drawn from the list
+    const name = await askUser({ eyebrow: 'Rename tyre', title: tyre.name, value: tyre.name, confirm: 'Rename' });
+    if (!name) return false;
+    await (await openTrackLibrary()).renameTyre(id, name as string);
+    return true;
+  },
+  async 'delete-tyre'(id: string, { tyres }: LibraryShelves) {
+    const tyre = tyres.find((t) => t.id === id)!; // its card was drawn from the list
+    const ok = await askUser({ eyebrow: 'Delete tyre', title: tyre.name, text: 'Moulds you exported stay where they are. This cannot be undone.', confirm: 'Delete tyre', danger: true });
+    if (!ok) return false;
+    await (await openTrackLibrary()).deleteTyre(id);
+    return true;
+  },
 };
 const homeHandlers = {
+  tyres: () => showTyresPage(),
   // A new building from a standard one, all of them, or one saved in the Library.
   async building({ preset }: DOMStringMap) {
     await showBuildingsPage(undefined, preset);

@@ -133,12 +133,14 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
     ${tile('import', 'From SlotForge Circuit', 'Your Circuit track file (.slotforge or .slotforge.json), or its SVG or DXF drawing.',
       '<button type="button" class="sf-btn sm" data-home="circuit">Choose a Circuit file…</button>')}
   </div>
-  <div class="sf-eyebrow home-gap">Start a new building</div>
+  <div class="sf-eyebrow home-gap">Start a new building or a tyre</div>
   <div class="home-new">
     ${tile('building', 'From a standard building', 'Ready to print, or to change: every setting stays open.',
       '<div class="home-builds">' + [['garage', 'Pit garage'], ['race-control', 'Tower'], ['marshal', 'Marshal hut']].map(buildingPick).join('') + '</div><button type="button" class="sf-btn sm" data-home="buildings">All standard buildings…</button>')}
     ${tile('plus', 'From scratch', 'A plain garage to build up, a shape to draw wall by wall, or halls and wings.',
       '<button type="button" class="sf-btn sm" data-home="building" data-preset="garage">Plain garage</button><button type="button" class="sf-btn sm" data-home="building" data-preset="' + DRAW_A_SHAPE + '">Draw a shape</button><button type="button" class="sf-btn sm" data-home="building" data-preset="connected">Halls and wings</button>')}
+    ${tile('tyre', 'Tyres', 'A mould to cast slot car tyres in, slick or with your own tread.',
+      '<button type="button" class="sf-btn sm" data-home="tyres">Make a tyre mould</button>')}
     ${tile('trackside', 'Trackside', 'Stands, gantries over the track and boards beside it.',
       '<div class="home-builds">' + [['stand', 'Grandstand'], ['gantry-lattice', 'Gantry'], ['billboard', 'Billboard']].map(buildingPick).join('') + '</div>')}
   </div>

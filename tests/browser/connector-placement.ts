@@ -246,6 +246,8 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   const choose = (name: string, value: string | number) => field(name).selectOption(String(value));
   const markDialog = page.locator('dialog.connector-placement');
   async function marks(scope: string, seamIndex?: number) {
+    // The last choice has to be in the piece before the window opens on it.
+    await page.locator('#live-status[data-state="ready"]').waitFor();
     await action('place-connectors').click();
     await markDialog.locator('[data-cp-scope]').selectOption(scope);
     if (seamIndex !== undefined) {

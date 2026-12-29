@@ -23,6 +23,7 @@ import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { validateLayout } from './planner-model.ts';
 import { checkProject } from './project.ts';
 import { normaliseSlotPosition, slotForm } from './slot-position.ts';
+import { checkTyre } from './geometry/tyre-design.ts';
 import { validateBuilding } from './geometry/building.ts';
 import { checkColours } from './building-colours.ts';
 import type { Database, SqlJsStatic, SqlValue } from 'sql.js';
@@ -66,6 +67,7 @@ export type LibraryBackup = TrackPack[] & {
   layouts?: SavedLayout[];
   stlParts?: StlPart[];
   buildings?: SavedBuilding[];
+  tyres?: SavedTyre[];
 };
 /** The revision of its pack a change was made from. */
 export interface Expected {
@@ -87,9 +89,11 @@ export type StlPartSummary = ReturnType<typeof readStlParts>[number];
 export type StlPart = ReturnType<typeof readStlPart>;
 /** A building on the Library's shelf. */
 export type SavedBuilding = ReturnType<typeof readBuilding>;
+/** A tyre on the Library's shelf. */
+export type SavedTyre = ReturnType<typeof readTyre>;
 
 const applicationId = 0x53464c42; // SFLB
-export const LIBRARY_VERSION = 6;
+export const LIBRARY_VERSION = 7;
 export const MAX_LIBRARY_BYTES = 128 * 1024 * 1024;
 const legacyTables = {
   collections:
@@ -113,13 +117,18 @@ const shelfTables = {
     'CREATE TABLE stl_parts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, based_on TEXT, source TEXT, project TEXT NOT NULL, updated INTEGER NOT NULL)',
 };
 // Version 6 adds a shelf of buildings: each keeps its settings, not its STL.
-const tables = {
+const buildingTables = {
   ...shelfTables,
   buildings:
     'CREATE TABLE buildings (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
 };
+// Version 7 adds a shelf of tyres, with the settings of their moulds.
+const tables = {
+  ...buildingTables,
+  tyres: 'CREATE TABLE tyres (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
+};
 const tablesFor = (version: number) =>
-  version === 1 ? legacyTables : version < 5 ? packTables : version < 6 ? shelfTables : tables;
+  version === 1 ? legacyTables : version < 5 ? packTables : version < 6 ? shelfTables : version < 7 ? buildingTables : tables;
 const invalidFile = () =>
   Error('Choose a SlotForge track library (.sqlite) exported from Foundry.');
 
@@ -581,6 +590,7 @@ export function inspectLibraryBytes(SQL: SqlJsStatic, bytes: unknown): LibraryBa
       const buildings = readBuildings(db).map((b) => readBuilding(db, b.id));
       Object.defineProperty(collections, 'buildings', { value: buildings });
     }
+    if (version.user_version >= 7) Object.defineProperty(collections, 'tyres', { value: readTyres(db) });
     return collections as LibraryBackup;
   } finally {
     db.close();
@@ -633,6 +643,11 @@ export function replaceLibrary(
   if (collections.buildings) {
     db.run('DELETE FROM buildings');
     for (const b of collections.buildings) saveBuilding(db, b);
+  }
+  // Nor has one from before version 7 any tyres.
+  if (collections.tyres) {
+    db.run('DELETE FROM tyres');
+    for (const t of collections.tyres) saveTyre(db, t);
   }
 }
 
@@ -1050,4 +1065,32 @@ export function renameBuilding(db: Database, id: string, name: string) {
 }
 export function deleteBuilding(db: Database, id: string) {
   db.run('DELETE FROM buildings WHERE id=?', [checkedId(id)]);
+}
+
+/* ---------- Tyres ---------- */
+
+const tyreRow = (r: Row) => ({ id: r.id as string, name: r.name as string, tyre: checkTyre(JSON.parse(r.data)), updated: r.updated as number });
+export function readTyres(db: Database) {
+  return rows(db, 'SELECT id, name, data, updated FROM tyres ORDER BY updated DESC, rowid').map(tyreRow);
+}
+export function readTyre(db: Database, id: string) {
+  const [row] = rows(db, 'SELECT id, name, data, updated FROM tyres WHERE id=?', [checkedId(id)]);
+  if (!row) throw Error('This tyre no longer exists. Reopen the library.');
+  return tyreRow(row);
+}
+export function saveTyre(db: Database, { id, name, tyre, updated }: { id?: string; name: string; tyre: unknown; updated?: number }) {
+  const tyreId = id === undefined ? crypto.randomUUID() : checkedId(id);
+  db.run(
+    'INSERT INTO tyres(id, name, data, updated) VALUES (?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated=excluded.updated',
+    [tyreId, nameOf(name), JSON.stringify(checkTyre(tyre)), stamp(updated)],
+  );
+  return tyreId;
+}
+export function renameTyre(db: Database, id: string, name: string) {
+  db.run('UPDATE tyres SET name=? WHERE id=?', [nameOf(name), checkedId(id)]);
+  if (db.getRowsModified() !== 1) throw Error('This tyre no longer exists. Reopen the library.');
+}
+export function deleteTyre(db: Database, id: string) {
+  db.run('DELETE FROM tyres WHERE id=?', [checkedId(id)]);
 }
