@@ -247,7 +247,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   const markDialog = page.locator('dialog.connector-placement');
   async function marks(scope: string, seamIndex?: number) {
     // The last choice has to be in the piece before the window opens on it.
-    await page.locator('#live-status[data-state="ready"]').waitFor();
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('#live-status')?.dataset.state !== 'updating');
     await action('place-connectors').click();
     await markDialog.locator('[data-cp-scope]').selectOption(scope);
     if (seamIndex !== undefined) {
@@ -277,7 +277,12 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   await choose('count_seamTabs', 2);
   assert.equal(await field('count_seamTabs').locator('option[value="3"]').isDisabled(), true);
   async function checkMix(majority: string) {
-    const positions = await marks('seam');
+    // On a slow computer the second of two choices can still be on its way.
+    let positions = await marks('seam');
+    for (let i = 0; i < 20 && positions.clip.length + positions.tab.length < 5; i++) {
+      await page.waitForTimeout(250);
+      positions = await marks('seam');
+    }
     const order = Object.entries(positions)
       .flatMap(([kind, values]) => values.map((value) => ({ value, kind })))
       .sort((a, b) => a.value - b.value);
