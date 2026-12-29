@@ -109,6 +109,8 @@ test('in a layout: a row of straights climbs in one line, and the bridge stands 
   assert.ok(Math.abs(state.run!.slope - 0.18) < 1e-6 && state.run!.joints.length === 6 && state.run!.left >= 69.9);
   const made = engine.plannerSupports({ requests: [], bridges: [{ id: 'bridge-1', run: state.run, settings: state.bridge.settings }], plate } as never) as unknown as { id: string; name: string; stl: Uint8Array; footprint: unknown[]; fit?: { fits: boolean } }[];
   assert.ok(made.length > 20 && made.every((p) => p.stl.length > 200));
+  assert.match(bridgeStates(layout, defs, rows, plate)[0].notes.join(), /a straight of 200 mm prints 203.2 mm long/);
+  assert.doesNotMatch(bridgeStates(layout, defs, rows, { ...plate, width: 220 })[0].notes.join(), /too long/);
   // Only what stands on the table takes room there.
   assert.ok(made.some((p) => p.id.includes('foot') && p.footprint.length > 0) && made.filter((p) => p.id.includes('beam')).every((p) => p.footprint.length === 0));
   assert.match(bridgeSteps(state, made), /1000 mm long, climbing at 10.2 degrees[\s\S]*Pillar head/);

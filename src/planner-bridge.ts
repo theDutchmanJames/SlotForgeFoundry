@@ -2,6 +2,7 @@
 // one line, with trusses and pillars under it (geometry/truss-bridge.ts). The
 // road pieces stay as they are and still print flat.
 import { choose, flip, hint, num, sect, btn, type Shown } from './planner-panel.ts';
+import { fitPlate } from './geometry/plate.ts';
 import { hasSlope } from './geometry/slope.ts';
 import { canRamp, endKey, endsOf, pitch, setElevation, surfaces, type Defs, type Layout } from './planner-model.ts';
 import { PILLAR_KINDS, pillarsOf, TRUSS_KINDS, TRUSS_LIMITS, TRUSS_PLACES, trussNotes, validateTruss, type BridgeRun, type LayoutBridge, type TrussSettings } from './geometry/truss-bridge.ts';
@@ -121,12 +122,17 @@ function kinks(layout: Layout, defs: Defs, bridge: LayoutBridge, run: BridgeRun)
   return sharp.length ? [`At the ${sharp.join(' and the ')} end the road bends ${Math.max(...at).toFixed(0)}° in one sharp kink. Put a sloped straight from Track Set there, or make the climb gentler.`] : [];
 }
 const at0 = (joints: ReturnType<typeof endsOf>['joints'], chain: Chain) => joints.get(endKey(chain.ids[0], chain.back[0] ? 1 : 0));
+/** Tilted, a straight prints longer than it is on the plan. */
+function tooLong({ joints, slope, left, right }: BridgeRun, plate: { width: number; depth: number; margin?: number }): string[] {
+  const longest = Math.max(...joints.slice(1).map((x, i) => x - joints[i])), fits = (long: number) => fitPlate([[0, 0], [long, 0], [long, left + right], [0, left + right]], plate.width, plate.depth, plate.margin).fits, now = longest * Math.hypot(1, slope);
+  return fits(longest) && !fits(now) ? [`On this slope a straight of ${mm(longest)} mm prints ${mm(now)} mm long, and that is too long for your plate. Use shorter straights, or a gentler climb.`] : [];
+}
 export interface BridgeState { bridge: LayoutBridge; name: string; run?: BridgeRun; problem?: string; notes: string[] }
 /** Every bridge as it stands, or why it cannot. */
-export const bridgeStates = (layout: Layout, defs: Defs, rows: Rows): BridgeState[] =>
+export const bridgeStates = (layout: Layout, defs: Defs, rows: Rows, plate?: { width: number; depth: number; margin?: number }): BridgeState[] =>
   (layout.bridges ?? []).map((bridge, i) => {
     const name = 'Bridge ' + (i + 1);
-    try { const run = runOf(layout, defs, rows, bridge); return { bridge, name, run, notes: [...trussNotes(run, bridge.settings), ...kinks(layout, defs, bridge, run)] }; } catch (e) { return { bridge, name, problem: (e as Error).message, notes: [] }; }
+    try { const run = runOf(layout, defs, rows, bridge); return { bridge, name, run, notes: [...trussNotes(run, bridge.settings), ...kinks(layout, defs, bridge, run), ...(plate ? tooLong(run, plate) : [])] }; } catch (e) { return { bridge, name, problem: (e as Error).message, notes: [] }; }
   });
 
 // ---- its menu ----

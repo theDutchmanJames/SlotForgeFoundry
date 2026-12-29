@@ -1142,7 +1142,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const rows = surfaces(next, models),
       hits = crossings(rows, pairMemo),
       requests = supportRequests(rows),
-      spans = bridgeStates(next, models, rows),
+      spans = bridgeStates(next, models, rows, plate),
       standing = spans.flatMap((b, i) => (b.run ? [{ id: 'bridge-' + (i + 1), run: b.run, settings: b.bridge.settings }] : []));
     const blocks: SupportBlock[] = requests.length || standing.length
       ? await call('plannerSupports', { requests, bridges: standing, plate })
