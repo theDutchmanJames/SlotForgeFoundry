@@ -12,9 +12,9 @@ import { savedPlateColours } from './plate-colours.ts';
 import { checkTyre, RUBBERS, TYRE_DEFAULTS, TYRE_LIMITS, TYRE_NAMES, type TyreDesign, type TyreKey } from './geometry/tyre-design.ts';
 import { isSlick, TREAD_LIMITS, type Tread } from './geometry/tyre-tread.ts';
 import type { TyreLayout } from './geometry/tyre-mould.ts';
-import { mixing, tyreNotes, tyreReadme, type TyreNote } from './tyre-notes.ts';
-import { TREADS, TYRE_PRESETS } from './tyre-presets.ts';
-import { createTreadEditor, grooveRows, treadPicture, tyrePicture, type Chosen } from './tyre-tread-editor.ts';
+import { insideLine, mixing, tyreNotes, tyreReadme, type TyreNote } from './tyre-notes.ts';
+import { RIMS, TREADS, TYRE_PRESETS } from './tyre-presets.ts';
+import { createTreadEditor, grooveRows, rimPicture, treadPicture, tyrePicture, type Chosen } from './tyre-tread-editor.ts';
 import { esc, icon } from './ui.ts';
 import { Viewport, type ViewPart } from './viewport.ts';
 import type { TrackLibrary } from './library-store.ts';
@@ -38,16 +38,17 @@ type MouldPart = ViewPart & { name: string; role: string; quantity: number; copi
 interface Made {
   layout: TyreLayout;
   worn: MouldPart[];
+  /** The same with a quarter cut away. */
+  open: MouldPart[];
   mould: MouldPart[];
 }
-type View = 'tyre' | 'mould' | 'apart' | 'plate' | 'draw';
+type View = 'tyre' | 'open' | 'mould' | 'apart' | 'plate' | 'draw';
 type Tab = 'tyre' | 'rim' | 'tread' | 'rubber' | 'mould';
 
 const KEY = 'foundry.tyre';
 const TABS: [Tab, string, string][] = [['tyre', 'Tyre', 'tyre'], ['rim', 'Rim', 'rim'], ['tread', 'Tread', 'layers'], ['rubber', 'Rubber', 'drop'], ['mould', 'Mould', 'box']];
-const VIEWS: [View, string][] = [['tyre', 'Tyre'], ['mould', 'Mould'], ['apart', 'Apart'], ['plate', 'On the plate'], ['draw', 'Draw the tread']];
+const VIEWS: [View, string][] = [['tyre', 'Tyre'], ['open', 'Cut open'], ['mould', 'Mould'], ['apart', 'Apart'], ['plate', 'On the plate'], ['draw', 'Draw the tread']];
 const COLOURS: Record<string, number> = { tyre: 0x34363c, rim: 0xc9ccd2, tray: 0x7d9cc4, block: 0xd9a860, core: 0x77b183, collar: 0xc06f6f, box: 0x7d9cc4, master: 0x565a63, hub: 0xa58abb };
-const RIMS = [15.8, 16.5, 17.2, 18];
 const n = (v: number, d = 1) => String(Number(v.toFixed(d)));
 const read = (o: unknown, key: string) => key.split('.').reduce((at, k) => (at as Record<string, unknown>)[k], o);
 function write(o: object, key: string, value: unknown) {
@@ -106,12 +107,17 @@ export function createTyresPage({ host, call, store, download, notice, plate }: 
   const pick = (key: string, label: string, options: [string, string, string?][]) => `<div class="bd-sub">${label}</div><div class="pick pick-words ty-pick" role="group" aria-label="${esc(label)}">${options.map(([v, text, title]) => `<button type="button" data-ty-set="${key}" data-value="${v}" aria-pressed="${String(read(tyre, key)) === v}"${title ? ` title="${esc(title)}"` : ''}>${text}</button>`).join('')}</div>`;
   const box = (title: string, body: string) => `<section class="bd-box"><h3>${title}</h3>${body}</section>`, hint = (text: string) => `<p class="bd-hint hint">${text}</p>`;
 
+  const withRim = (rim: Partial<TyreDesign['rim']>): TyreDesign => ({ ...tyre, rim: { ...tyre.rim, ...rim } });
+  const sameRim = (rim: Partial<TyreDesign['rim']>) => Object.entries(rim).every(([k, v]) => tyre.rim[k as keyof TyreDesign['rim']] === v);
   const panels: Record<Tab, () => string> = {
-    tyre: () => box('Size on the rim', number('diameter') + number('width') + hint('As you measure it on the car. Foundry works out the size to cast: a tyre gets thinner and narrower when it is stretched over its rim.')) +
-      box('Shape', number('shoulder') + number('crown') + hint('A crown makes the edges lower than the middle, so the tyre runs on its middle.')),
-    rim: () => box('Your rim', `<div class="pick pick-words ty-pick" role="group" aria-label="Common rims">${RIMS.map((r) => `<button type="button" data-ty-rim="${r}" aria-pressed="${tyre.rim.diameter === r}">${r}</button>`).join('')}</div>` + number('rim.diameter', 'Diameter') + number('rim.width', 'Width') + number('rim.axle') + hint('Measure the part the tyre sits on, without the flanges.')) +
-      box('Groove in the rim', check('rim.groove', 'The rim has a groove round its middle') + (tyre.rim.groove ? number('rim.grooveWidth', 'Width') + number('rim.grooveDepth', 'Depth') + hint('The tyre gets a rib inside that drops into it and keeps it in place.') : '')) +
-      (tyre.mould.middle === 'core' ? box('How tight it sits', number('grip', 'Hole smaller by', '%') + check('mould.spares', 'Two spare cores, 1.5 % looser and tighter') + hint('4 % is a start, not a rule: it depends on your rubber. The spare cores let you compare.')) : ''),
+    tyre: () => box('Size on the rim', number('diameter') + number('width') + hint('As you measure it on the car. Foundry works out the size to cast: its wall gets thinner when it is stretched over the rim.')) +
+      box('Shape', number('shoulder') + number('bulge') + number('crown') + hint('The sidewall you see bulges out a little, the other one is flat. A crown makes the edges lower than the middle, so the tyre runs on its middle.')),
+    rim: () => box('Your rim', `<div class="ty-section" data-ty-section></div><div class="ty-rims">${RIMS.map((r) => `<button type="button" data-ty-rim="${r.id}" aria-pressed="${sameRim(r.rim)}" title="${esc(r.note)}">${rimPicture(withRim(r.rim))}<span>${r.name}</span></button>`).join('')}</div>` +
+        hint('Most rims have a raised ridge round the middle, and the tyre a channel inside that drops over it. Take the one that looks like yours, then set its sizes.')) +
+      box('Its sizes', number('rim.diameter', tyre.rim.kind === 'flat' ? 'Diameter' : 'Diameter, over the ridge') + number('rim.width', 'Width') +
+        (tyre.rim.kind === 'flat' ? '' : number('rim.ridgeWidth', tyre.rim.kind === 'edges' ? 'Width of each ridge' : undefined) + number('rim.ridgeHeight')) + (tyre.rim.kind === 'ridge' ? number('rim.ridgeOff') : '') + number('rim.axle') +
+        hint(tyre.rim.kind === 'flat' ? 'Measure the part the tyre sits on, without flanges.' : 'Measure over the ridge and beside it: half the difference is the height of the ridge. Shops often name a rim by a rounded size, so do not go by the name.')) +
+      (tyre.mould.middle === 'core' ? box('How tight it sits', number('grip', 'Inside smaller by', '%') + check('mould.spares', 'Two spare cores, 1.5 % looser and tighter') + hint('4 % is a start, not a rule: it depends on your rubber. The spare cores let you compare.')) : ''),
     tread: () => box('Ready-made', `<div class="ty-treads">${TREADS.map((t) => `<button type="button" data-ty-tread="${t.id}" aria-pressed="${tyre.tread.pattern === t.id}" title="${esc(t.note)}">${treadPicture({ ...tyre, tread: t.tread })}<span>${t.name}</span></button>`).join('')}</div>` + `<button type="button" class="sf-btn ty-wide" data-ty-view="draw">${icon('pencil')}Draw your own</button>`) +
       (isSlick(tyre.tread) ? hint('A slick has the most grip on a smooth track. Tread is for the look, for a rally car that may slide a little, and for off-road track.') :
         box('Pattern', treadNumber('repeats', 'Blocks round the tyre', '') + treadNumber('depth', 'Depth', 'mm') + treadNumber('slope', 'Slope of the groove walls', '°') + pick('tread.mirror', 'Left and right', [['none', 'Drawn whole'], ['mirror', 'Mirrored'], ['shift', 'Shifted', 'Mirrored, and half a block further round']]) + '<p class="ty-facts" data-ty-facts></p>') +
@@ -140,13 +146,14 @@ export function createTyresPage({ host, call, store, download, notice, plate }: 
     put('[data-ty-name]', esc(name));
     put('[data-ty-size]', esc(n(tyre.diameter) + ' × ' + n(tyre.width) + ' mm on ' + n(tyre.rim.diameter)));
     put('[data-ty-pic]', tyrePicture(tyre));
+    if (!wrong) put('[data-ty-section]', rimPicture(tyre, true));
     const L = made?.layout;
     if (L) {
       const mix = mixing(tyre, L), c = L.cast;
       put('[data-ty-facts]', '<b>' + Math.round(100 * L.touching) + ' %</b> touches the road · smallest block <b>' + n(L.smallest) + ' mm</b>');
       put('[data-ty-split]', L.halves ? 'Two halves' + (L.screws.at.length ? ', ' + L.screws.at.length + ' screws M3 × ' + L.screws.length + ' with nuts.' : ', held with rubber bands or a clamp.') : 'One piece: no seam over the road face.');
       put('[data-ty-amounts]', `<tr><th>Rubber</th><td>${n(mix.ml)} ml</td></tr><tr><th>Part A</th><td>${n(mix.a)} g</td></tr><tr><th>Part B</th><td>${n(mix.b)} g</td></tr>${mix.silicone ? `<tr><th>Mould silicone</th><td>${n(mix.silicone, 0)} ml</td></tr>` : ''}`);
-      put('[data-ty-cast]', 'Cast <b>' + n(2 * c.outside, 2) + ' × ' + n(c.width, 2) + ' mm</b>, hole <b>' + n(2 * c.bore, 2) + ' mm</b>');
+      put('[data-ty-cast]', 'Cast <b>' + n(2 * c.outside, 2) + ' mm</b> across, <b>' + insideLine(tyre) + '</b>');
       put('[data-ty-mix]', tyre.mould.count + (tyre.mould.count === 1 ? ' tyre' : ' tyres') + ' · mix <b>' + n(mix.grams) + ' g</b>' + (mix.silicone ? ' · mould silicone <b>' + n(mix.silicone, 0) + ' ml</b>' : ''));
     }
     const warn = notes.filter((x) => x.level === 'warn').length;
@@ -200,16 +207,16 @@ export function createTyresPage({ host, call, store, download, notice, plate }: 
     $('[data-ty-tools]').hidden = plates;
     if (building) builder.draw();
     if (!made) return;
-    const parts = view === 'tyre' || building ? made.worn : made.mould;
+    const parts = view === 'open' ? made.open : view === 'tyre' || building ? made.worn : made.mould;
     const key = $('[data-ty-key]');
-    key.hidden = plates || building || view === 'tyre';
+    key.hidden = plates || building || view === 'tyre' || view === 'open';
     key.innerHTML = made.mould.map((p) => `<span><i style="background:#${COLOURS[p.role].toString(16).padStart(6, '0')}"></i>${esc(p.name)}${p.quantity > 1 ? ' × ' + p.quantity : ''}</span>`).join('');
     if (plates) return drawPlates();
     viewport ??= new Viewport($('.bd-model'), () => {});
     viewport.showShadows();
     viewport.resize();
     // Another kind of mould, or another number of tyres, is shown whole again.
-    const what = view === 'tyre' || building ? 'worn' + (building ? '-small' : '') : view + made.mould.map((p) => p.id + p.quantity).join();
+    const what = view === 'tyre' || view === 'open' || building ? 'worn' + (building ? '-small' : '') : view + made.mould.map((p) => p.id + p.quantity).join();
     viewport.setPaint(paint, false);
     viewport.setParts(standing(parts), refit || what !== shown);
     viewport.setApart(view === 'apart' ? 1 : 0);
@@ -337,7 +344,7 @@ export function createTyresPage({ host, call, store, download, notice, plate }: 
     } else {
       tyre = structuredClone(tyre);
       write(tyre, key, value);
-      for (const b of host.querySelectorAll<HTMLElement>('[data-ty-rim]')) b.setAttribute('aria-pressed', String(Number(b.dataset.tyRim) === tyre.rim.diameter));
+      for (const b of host.querySelectorAll<HTMLElement>('[data-ty-rim]')) b.setAttribute('aria-pressed', String(sameRim(RIMS.find((r) => r.id === b.dataset.tyRim)!.rim)));
     }
     changed();
     soon();
@@ -362,14 +369,14 @@ export function createTyresPage({ host, call, store, download, notice, plate }: 
         drawPanel();
         $('[data-ty-panel]').scrollTop = 0;
         // Each section shows what it is about.
-        const next: View = tab === 'mould' ? (view === 'tyre' || view === 'draw' ? 'apart' : view) : tab === 'tread' && view === 'draw' ? view : 'tyre';
+        const next: View = tab === 'mould' ? (view === 'tyre' || view === 'open' || view === 'draw' ? 'apart' : view) : tab === 'rim' ? 'open' : tab === 'tread' && view === 'draw' ? view : 'tyre';
         if (next !== view) { view = next; show(); }
         facts();
       }
       else if (d.tyView) { view = d.tyView as View; if (view === 'draw' && tab !== 'tread') { tab = 'tread'; drawPanel(); } show(); facts(); }
       else if (d.tyPreset) { const p = TYRE_PRESETS.find((q) => q.id === d.tyPreset)!; await take({ tyre: p.tyre, name: p.name, from: p.id }); }
       else if (d.tyOpen) await page.open(d.tyOpen);
-      else if (d.tyRim) { tyre = structuredClone(tyre); tyre.rim.diameter = Number(d.tyRim); changed(); drawPanel(); await rebuild(); }
+      else if (d.tyRim) { tyre = structuredClone(tyre); Object.assign(tyre.rim, RIMS.find((r) => r.id === d.tyRim)!.rim); changed(); drawPanel(); await rebuild(); }
       else if (d.tyTread) { tyre = { ...tyre, tread: structuredClone(TREADS.find((t) => t.id === d.tyTread)!.tread) }; chosen = null; changed(); drawPanel(); if (view === 'draw') builder.draw(); await rebuild(); }
       else if (d.tySet) {
         tyre = structuredClone(tyre);

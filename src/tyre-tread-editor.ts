@@ -1,8 +1,9 @@
 // The tread builder: the tyre rolled out flat, a few blocks of the pattern
 // side by side. Grooves are drawn in the middle one and come back in the others.
 import { esc } from './ui.ts';
+import { castTyre, rimProfile, roadRadius, roadStations, sidewall, type TyreDesign } from './geometry/tyre-design.ts';
+import { onRim } from './geometry/tyre-mould.ts';
 import { allRings, blockCuts, isSlick, TREAD_LIMITS, type Tread } from './geometry/tyre-tread.ts';
-import type { TyreDesign } from './geometry/tyre-design.ts';
 import type { Vec2 } from './types.ts';
 
 /** What is chosen in the builder: a groove all round, or a drawn one. */
@@ -28,6 +29,26 @@ export function treadPicture(d: TyreDesign) {
 export function tyrePicture(d: TyreDesign, tall = 26) {
   const D = Math.min(d.diameter, tall), k = D / d.diameter, W = Math.min(d.width * k, 20), c = tall / 2, r = (d.rim.diameter / 2) * k, blocks = d.tread.repeats, s = strip(d, Math.ceil(blocks / 3), 0), id = 'tp' + Math.random().toString(36).slice(2, 8), x = tall + 2 + (20 - W) / 2;
   return `<svg class="ty-pic" viewBox="0 0 ${tall + 22} ${tall}" aria-hidden="true"><circle class="ty-road" cx="${c}" cy="${c}" r="${f(D / 2)}"/><circle class="ty-rim" cx="${c}" cy="${c}" r="${f(r)}"/><circle class="ty-hole" cx="${c}" cy="${c}" r="${f(Math.max(0.8, r * 0.2))}"/><clipPath id="${id}"><rect x="${f(x)}" y="${f(c - D / 2)}" width="${f(W)}" height="${f(D)}" rx="${f(Math.min(1.5, d.shoulder * k + 0.5))}"/></clipPath><g clip-path="url(#${id})"><rect class="ty-road" x="${f(x)}" y="0" width="${f(W)}" height="${tall}"/><g class="ty-grooves" transform="translate(${f(x + W)} ${f(c - D / 2)}) scale(${f(k)}) rotate(90)">${s.body}</g></g></svg>`;
+}
+
+/**
+ * The tyre cut through where it sits on its rim, the side you see at the left.
+ * sizes: with its sizes written in, for the Rim section; without, a small picture.
+ */
+export function rimPicture(d: TyreDesign, sizes = false) {
+  const c = castTyre({ ...d, grip: 0, rubber: { ...d.rubber, shrink: 0 }, mould: { ...d.mould, truing: 0, middle: 'core' } }), side = (c.width - d.rim.width) / 2;
+  const R = d.diameter / 2, low = Math.min(...rimProfile(d).map((q) => q[0])), foot = low - Math.max(1.6, d.rim.ridgeHeight * 1.4), left = Math.min(-c.bulge, side) - 0.4, right = Math.max(c.width, side + d.rim.width) + 0.4;
+  const at = (r: number, z: number) => f(z) + ' ' + f(R - r), line = (p: readonly (readonly number[])[]) => 'M' + p.map(([r, z]) => at(r, z)).join('L') + 'Z';
+  const tyre = line([...c.inside.slice().reverse(), ...sidewall(c), ...roadStations(c).map((z) => [roadRadius(c, z), z])]), rim = line([[foot, side], ...onRim(d).map(([r, z]) => [r, z + side]), [foot, side + d.rim.width]]);
+  const more = sizes ? 2.6 : 0, w = right - left + 2 * more, h = R - foot + 0.4 + (sizes ? 2.4 : 0);
+  let marks = '';
+  if (sizes) {
+    const text = (x: number, y: number, s: string, anchor = 'middle') => `<text x="${f(x)}" y="${f(y)}" text-anchor="${anchor}">${s}</text>`, across = (a: number, b: number, y: number) => `<path d="M${f(a)} ${f(y)}H${f(b)}M${f(a)} ${f(y - 0.25)}v.5M${f(b)} ${f(y - 0.25)}v.5"/>`;
+    const r = d.rim, m = c.width / 2 - (r.kind === 'ridge' ? r.ridgeOff : 0), y = R - foot;
+    marks = '<g class="ty-marks">' + across(side, side + r.width, y + 0.55) + text(side + r.width / 2, y + 1.75, 'rim ' + f(r.width)) +
+      (r.kind === 'ridge' ? across(m - r.ridgeWidth / 2, m + r.ridgeWidth / 2, y - 0.75) + text(m, y - 1, 'ridge ' + f(r.ridgeWidth)) : '') + '</g>';
+  }
+  return `<svg class="ty-cut" viewBox="${f(left - more)} -0.2 ${f(w)} ${f(h)}" aria-hidden="true"><path class="ty-cut-rim" d="${rim}"/><path class="ty-cut-tyre" d="${tyre}"/>${marks}</svg>`;
 }
 
 export function createTreadEditor({ host, get, change, choose, chosen }: {

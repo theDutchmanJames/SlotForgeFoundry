@@ -31,12 +31,12 @@ try {
   await T.waitFor();
   await idle();
   assert.equal(await text('[data-ty-pill]'), 'Ready to print');
-  assert.match(await text('[data-ty-cast]'), /Cast 20\.03 × 10\.69 mm, hole 15\.86 mm/);
+  assert.match(await text('[data-ty-cast]'), /Cast 20\.1\d mm across, 13\.7\d mm inside, with a channel of 15\.8\d mm for the ridge/);
 
   // Another size: worked out again; one that cannot be made is said in words, and nothing is lost.
   await T.locator('[name="diameter"]').fill('21');
   await idle();
-  assert.match(await text('[data-ty-cast]'), /Cast 21\.0\d × /);
+  assert.match(await text('[data-ty-cast]'), /Cast 21\.\d+ mm across/);
   await T.locator('[name="diameter"]').fill('16');
   await idle();
   assert.match(await text('.bd-error'), /thick on this rim/);
@@ -45,10 +45,18 @@ try {
   await idle();
   assert.equal(await T.locator('.bd-error').isHidden(), true);
   await T.locator('[data-ty-tab="rim"]').click();
-  await T.locator('[data-ty-rim="17.2"]').click();
+  assert.equal(await T.locator('[data-ty-view="open"]').getAttribute('aria-pressed'), 'true', 'the rim is shown cut open');
+  await T.locator('[data-ty-rim="edges"]').click();
+  await idle();
+  assert.match(await text('[data-ty-cast]'), /at both edges/);
+  await T.locator('[data-ty-rim="flat"]').click();
+  await idle();
+  assert.equal(await T.locator('[name="rim.ridgeWidth"]').count(), 0);
+  await T.locator('[data-ty-rim="large"]').click();
   await idle();
   assert.equal(await T.locator('[name="rim.diameter"]').inputValue(), '17.2');
-  await shot('1-tyre');
+  assert.equal(await T.locator('[name="rim.ridgeHeight"]').inputValue(), '1.1');
+  await shot('1-rim');
 
   // A tread of one's own: a groove drawn with three clicks, then one all round, then one moved.
   await T.locator('[data-ty-tab="tread"]').click();

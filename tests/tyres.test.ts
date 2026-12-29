@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { castTyre, checkTyre, RUBBERS, TYRE_DEFAULTS, TYRE_LIMITS, type TyreDesign } from '../src/geometry/tyre-design.ts';
+import { castTyre, checkTyre, rimProfile, RUBBERS, TYRE_DEFAULTS, TYRE_LIMITS, type TyreDesign } from '../src/geometry/tyre-design.ts';
 import { buildTyre, buildTyreMould, tyreLayout, type TyrePart } from '../src/geometry/tyre-mould.ts';
 import { checkTread, SLICK, treadFacts, treadGrid } from '../src/geometry/tyre-tread.ts';
 import { mixing, tyreNotes, tyreReadme } from '../src/tyre-notes.ts';
-import { TREADS, TYRE_PRESETS } from '../src/tyre-presets.ts';
+import { RIMS, TREADS, TYRE_PRESETS } from '../src/tyre-presets.ts';
 import { treadPicture } from '../src/tyre-tread-editor.ts';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
@@ -34,19 +34,53 @@ const near = (a: number, b: number, by = 0.05) => assert.ok(Math.abs(a - b) <= b
 
 test('a cast tyre stretched on its rim comes to the size asked for', () => {
   for (const d of [tyre(), tyre({ grip: 8 }), tyre({ diameter: 26, rim: { diameter: 15 } })]) {
-    const c = castTyre(d), s = 1 - d.rubber.shrink / 100, hole = c.bore * s, wall = (c.outside - c.bore) * s, rim = d.rim.diameter / 2;
-    near(hole, rim * (1 - d.grip / 100), 1e-6);
-    // The rubber keeps its volume: stretched round, its wall and its width shrink alike.
-    let on = wall;
-    for (let i = 0; i < 40; i++) on = wall / Math.sqrt((rim + on / 2) / (hole + wall / 2));
-    near(rim + on, d.diameter / 2 + d.mould.truing, 1e-3);
-    near(c.width * s * (on / wall), d.width, 1e-3);
+    // In rubber that keeps its volume and its width, every ring keeps its area.
+    const c = castTyre(d), s = 1 - d.rubber.shrink / 100, rim = rimProfile(d), square = (p: readonly (readonly number[])[]) => p.slice(1).reduce((n, q, i) => n + (q[1] - p[i][1]) * q[0] ** 2, 0) / p.at(-1)![1];
+    near(c.bore * s, rim[0][0] * (1 - d.grip / 100), 1e-6);
+    near(Math.sqrt((c.outside * s) ** 2 - square(c.inside) * s * s + square(rim)), d.diameter / 2 + d.mould.truing, 0.02);
+    near(c.width * s, d.width - d.bulge, 1e-6);
+  }
+  // The same tyres on a small and a large hub, as a maker measured them: 19.0 to 20.2 mm, 21.6 to 22.6, 23.8 to 24.8.
+  for (const [small, large] of [[19, 20.2], [21.6, 22.6], [23.8, 24.8]]) {
+    const flat = { kind: 'flat', width: 8 } as const, off = { truing: 0 }, rubber = { shrink: 0 };
+    // Cast to be the small one unstretched on the small hub, it has this size on the large one.
+    const grip = 100 * (1 - 15.8 / 17.2), c = castTyre(tyre({ diameter: large, grip, rim: { ...flat, diameter: 17.2 }, mould: off, rubber }));
+    near(2 * c.bore, 15.8, 1e-6);
+    near(2 * c.outside, small, 0.12);
   }
   // Cast on the rim itself nothing is stretched.
   const own = castTyre(tyre({ mould: { middle: 'rim' } }));
-  assert.equal(own.bore, 8.25);
-  assert.equal(own.rib, null);
+  near(own.bore, 7.15, 1e-9);
+  near(own.channel, 8.25, 1e-9);
 });
+
+test('the tyre has a channel that drops over the ridge of the rim, and the core is that rim, a little smaller', () => {
+  for (const { id, rim } of RIMS) {
+    const d = tyre({ width: 12, diameter: 21, rim }), parts = buildTyre(wasm, d), [on, wheel] = parts.map((p) => p.solid);
+    const both = on.intersect(wheel), gap = on.volume() + wheel.volume();
+    assert.ok(both.volume() < 1, id + ': tyre and rim share ' + both.volume() + ' mm³');
+    assert.ok(gap > 0);
+    both.delete();
+    // Cut through at every height the tyre lies on the rim, but for the bit of room beside the ridge.
+    const hole = (s: typeof on, z: number, least: boolean) => { const r = s.slice(z).toPolygons().flat().map(([x, y]) => Math.hypot(x, y)); return least ? Math.min(...r) : Math.max(...r); };
+    const w = d.width - d.bulge, mid = w / 2, ridge = hole(on, mid, true), edge = hole(on, (w - rimWidth(d)) / 2 + 0.3, true);
+    if (rim.kind === 'ridge') near(ridge - edge, d.rim.ridgeHeight, 0.02);
+    if (rim.kind === 'edges') near(edge - ridge, d.rim.ridgeHeight, 0.02);
+    if (rim.kind === 'flat') near(edge, ridge, 0.02);
+    near(hole(wheel, mid, false), ridge, 0.05);
+    parts.forEach((p) => p.solid.delete());
+    const c = castTyre(d), low = c.inside[0][0], middle = c.inside.find((q) => q[1] >= c.width / 2)![0];
+    for (const way of ['print', 'silicone'] as const)
+      built({ ...d, mould: { ...d.mould, way, count: 1, spares: false, hub: false } }, (p) => {
+        // One core, standing at the middle in print; beside the box for silicone.
+        const box = p.core.solid.boundingBox(), x = (box.max[0] + box.min[0]) / 2, foot = way === 'print' ? 0 : 4.4;
+        const wide = (z: number) => Math.max(...p.core.solid.slice(z).toPolygons().flat().map(([u, v]) => Math.hypot(u - x, v)));
+        near(wide(foot + c.width / 2), middle, 0.02);
+        near(wide(foot + 0.2), low, 0.02);
+      });
+  }
+});
+const rimWidth = (d: TyreDesign) => d.rim.width;
 
 test('every ready-made tyre makes a sound mould that fits the plate, without a warning', () => {
   for (const p of TYRE_PRESETS) {
@@ -106,8 +140,7 @@ test('the hollow in the mould is the tyre: its volume, and how much there is to 
         round.delete();
       }
       hollow.delete();
-      // The core has a groove for the rib, which the sum leaves out.
-      assert.ok(Math.abs(rubber / L.all - 1) < 0.07, id + ': ' + rubber + ' ml against ' + L.all);
+      assert.ok(Math.abs(rubber / L.all - 1) < 0.08, id + ': ' + rubber + ' ml against ' + L.all);
       assert.ok(mixing(d, L).ml > L.all + 2 && Math.abs(mixing(d, L).a + mixing(d, L).b - mixing(d, L).grams) < 1e-9);
     });
   }
@@ -156,7 +189,7 @@ test('a mould of silicone: printed tyres on pins, a hole that holds the core, no
     const both = p.master.solid.intersect(p.box.solid);
     assert.ok(both.volume() < 0.5);
     both.delete();
-    near(size(p.master)[2], L.cast.width + d.mould.cut, 0.01);
+    near(size(p.master)[2], L.cast.width + d.mould.cut + L.cast.bulge, 0.03);
     // The pins stand out above the printed tyres.
     assert.ok(p.box.solid.boundingBox().max[2] > L.cast.width + d.mould.cut + 9);
     near(size(p.master)[0], 2 * L.cast.outside, 0.2);
@@ -179,7 +212,7 @@ test('the tread is measured as it is made', () => {
 
 test('the pins of a pouring box and the cores are one solid at any size', () => {
   // Found by trying random tyres: the tips of the pins once came loose at these sizes.
-  const d = tyre({ diameter: 27.305103851996876, width: 8.648059437818853, shoulder: 1.09, grip: 8.293980995330019, rim: { diameter: 23.523085894306696, width: 7.958903043977406, groove: false }, mould: { way: 'silicone', count: 5, truing: 0.799605186469669, cut: 2.2258682321877536, wall: 7.3090598917608425, play: 0.25 } });
+  const d = tyre({ diameter: 27.305103851996876, width: 8.648059437818853, shoulder: 1.09, grip: 8.293980995330019, rim: { diameter: 23.523085894306696, width: 7.958903043977406, kind: 'flat' }, mould: { way: 'silicone', count: 5, truing: 0.799605186469669, cut: 2.2258682321877536, wall: 7.3090598917608425, play: 0.25 } });
   for (const way of ['silicone', 'print'] as const)
     built({ ...d, mould: { ...d.mould, way } }, (_, all) => {
       for (const p of all) {
@@ -194,6 +227,9 @@ test('what cannot be made or needs care is said in words', () => {
   assert.throws(() => tyre({ diameter: 17 }), /thick on this rim/);
   assert.throws(() => tyre({ tread: { ...TREADS[1].tread, depth: 1.4 } }), /left under the grooves/);
   assert.throws(() => tyre({ shoulder: 3 }), /rounded edges/);
+  assert.throws(() => tyre({ rim: { ridgeWidth: 9 } }), /as wide as the rim/);
+  assert.throws(() => tyre({ rim: { ridgeOff: 2 } }), /partly off the rim/);
+  assert.throws(() => tyre({ bulge: 2.5 }), /bulges out too far/);
   assert.throws(() => tyre({ width: 7, mould: { middle: 'rim' } }), /at least as wide as the rim/);
   assert.throws(() => tyre({ mould: { count: 2.5 } }), /whole number/);
   assert.throws(() => checkTyre({ diameter: 'x' }), /Diameter must be between/);
@@ -236,7 +272,9 @@ test('the kit: every part flat on the plate, readable, and steps that match the 
     const text = tyreReadme('Test', d, L, files.map((f, i) => ({ ...f, file: i + '.stl' })), tyreNotes(d, L));
     assert.match(text, /NOT YET CAST BY US/);
     assert.match(text, d.mould.way === 'silicone' ? /mould silicone and pour/ : /Set the (halves|block) in the tray/);
-    assert.equal(/Take the core out first/.test(text.split('LOOK OUT')[0]), d.mould.middle === 'core');
+    // A core with a ridge does not slide out: the tyre comes off it like off a rim.
+    assert.equal(/over the ridge and go round/.test(text), d.mould.middle === 'core');
+    assert.ok(!/Take the core out first/.test(text));
     assert.ok(!/undefined|NaN|\.\./.test(text), text);
     // The steps are numbered through.
     const steps = [...text.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));

@@ -4,6 +4,9 @@ import { castTyre, type TyreDesign } from './geometry/tyre-design.ts';
 import { isSlick } from './geometry/tyre-tread.ts';
 import { spares, type TyreLayout } from './geometry/tyre-mould.ts';
 
+/** Whether the core slides out by itself: only one without a ridge does, and then the tyre can fold inwards. */
+const coreFirst = (d: TyreDesign) => d.rim.kind === 'flat' && d.mould.middle === 'core';
+
 export interface TyreNote {
   /** warn: change something. tell: good to know. */
   level: 'warn' | 'tell';
@@ -33,14 +36,15 @@ export function tyreNotes(d: TyreDesign, L: TyreLayout, unfit: readonly string[]
   }
   if (printed) {
     const give = L.halves ? L.hooks.halves : L.hooks.straight;
-    if (give > Math.min(2.2, 0.75 * wall)) warn('The tread holds on to the mould: the rubber has to give ' + n(give) + ' mm to come out. Make the grooves less deep, or cast it in silicone.');
-    else if (give > 0.25) tell((L.halves ? 'Next to the split' : 'On its way out') + ' the rubber has to give ' + n(give) + ' mm. Take the core out first; then the tyre can fold inwards, off the tread.');
+    if (give > Math.min(2.2, (L.halves || coreFirst(d) ? 0.75 : 0.35) * wall)) warn('The tread holds on to the mould: the rubber has to give ' + n(give) + ' mm to come out. ' + (L.halves ? '' : 'Choose two halves, make ') + (L.halves ? 'Make ' : '') + 'the grooves less deep, or cast it in silicone.');
+    else if (give > 0.25) tell((L.halves ? 'Next to the split' : 'On its way out') + ' the rubber has to give ' + n(give) + ' mm. ' + (coreFirst(d) ? 'Take the core out first; then the tyre can fold inwards, off the tread.' : L.halves ? 'Open the halves slowly and work it loose there first.' : 'Push slowly.'));
     if (L.halves && !L.screws.at.length) tell('This mould is too low for screws. Hold the halves together with rubber bands or a small clamp.');
     if (!slick) tell('Air stays behind in tread. Brush the first rubber into the pattern before you fill the mould.');
   } else if (d.rubber.kind === 'silicone') warn('Silicone sticks to silicone. Cast these tyres in urethane, or use a release spray made for silicone in silicone.');
-  if (m.middle === 'core' && d.grip > 8) tell('A hole ' + n(d.grip) + ' % smaller is a hard fit, and the tyre gets thinner when it is stretched that far.');
+  if (d.rim.kind !== 'flat' && d.rim.ridgeHeight > 1.6) tell('A ridge of ' + n(d.rim.ridgeHeight, 2) + ' mm is high: most are about 1.1 mm. Measure it over the ridge and beside it, and halve the difference.');
+  if (m.middle === 'core' && d.grip > 8) tell('An inside ' + n(d.grip) + ' % smaller is a hard fit, and the tyre gets thinner when it is stretched that far.');
   if (m.middle === 'core' && d.grip > 4 && d.rubber.hardness >= 60) tell('Rubber of ' + n(d.rubber.hardness, 0) + ' Shore stretches less easily. Try a grip of 2 or 3 %.');
-  if (d.width - d.rim.width > 4) tell('The tyre is ' + n(d.width - d.rim.width) + ' mm wider than the rim. Its edges are not held and may fold.');
+  if (d.width - d.bulge - d.rim.width > 4) tell('The tyre is ' + n(d.width - d.bulge - d.rim.width) + ' mm wider than the rim. Its edges are not held and may fold.');
   return notes;
 }
 
@@ -71,10 +75,14 @@ export function tyreReadme(name: string, d: TyreDesign, L: TyreLayout, files: re
   step('Let it set as long as the bottle says, at room temperature. Most urethane takes 16 hours before it comes out and some days to reach its hardness.');
   if (m.cut > 0 && printed) step('Take the collar off and slice the rubber flush with the top of the ' + (L.halves ? 'halves' : 'block') + ' with a sharp blade. The mould is your guide.');
   if (m.cut > 0 && !printed) step('Slice the rubber flush with the silicone with a sharp blade.');
-  if (!own) step('Take the core out first: ' + (printed ? 'push it up through the hole under the tray.' : 'pull it by its handle.') + ' Then the tyre can fold inwards and comes ' + (L.halves ? 'loose when you open the halves.' : 'out of the mould.'));
+  if (coreFirst(d)) step('Take the core out first: ' + (printed ? 'push it up through the hole under the tray.' : 'pull it by its handle.') + ' Then the tyre can fold inwards and comes ' + (L.halves ? 'loose when you open the halves.' : 'out of the mould.'));
+  else if (!own) {
+    step(printed ? (L.halves ? 'Take the tray off and open the halves. The tyre comes out on its core.' : 'Push the core up through the hole under the tray. The tyre comes along on it.') : 'Bend the silicone open and lift the core out, with the tyre on it.');
+    step('Work the tyre off the core as you take one off a rim: lift one side over the ridge and go round. A drop of soapy water helps.');
+  }
   else step('Take off the caps' + (L.halves ? ', open the halves' : '') + ' and push the rims out on their axles.');
   step('Put the tyre on ' + (m.hub ? 'the sanding hub, in a drill at low speed,' : 'its rim') + ' and sand it round with fine paper (240, then 400) until it measures ' + n(d.diameter) + ' mm.' + (slick ? '' : ' Take off no more than ' + n(m.truing) + ' mm: the tread is made that much deeper.') + (rubber === 'silicone' ? ' Silicone sands badly: take off as little as you can.' : ''));
-  const three = spares(d).length ? '\n\nTOO LOOSE OR TOO TIGHT?\nThe hole is made ' + n(d.grip) + ' % smaller than the rim. The kit has two spare cores, for ' + spares(d).map((g) => n(g)).join(' % and ') + ' %. Cast one tyre with each and keep the grip that holds.' : '';
+  const three = spares(d).length ? '\n\nTOO LOOSE OR TOO TIGHT?\nThe inside is made ' + n(d.grip) + ' % smaller than the rim. The kit has two spare cores, for ' + spares(d).map((g) => n(g)).join(' % and ') + ' %. Cast one tyre with each and keep the grip that holds.' : '';
   return [
     'SLOTFORGE FOUNDRY TYRE MOULD',
     name,
@@ -82,8 +90,8 @@ export function tyreReadme(name: string, d: TyreDesign, L: TyreLayout, files: re
     'NOT YET CAST BY US. This mould comes from calculation and from what other builders report. Cast one tyre before you make a set.',
     '',
     'THE TYRE',
-    'On the rim: ' + n(d.diameter) + ' mm across and ' + n(d.width) + ' mm wide, on a rim of ' + n(d.rim.diameter) + ' × ' + n(d.rim.width) + ' mm.',
-    'As it comes out of the mould: ' + n(2 * c.outside, 2) + ' mm across, ' + n(c.width, 2) + ' mm wide, with a hole of ' + n(2 * c.bore, 2) + ' mm.' + (c.stretch > 0.05 ? ' Stretched over the rim it gets a little thinner and narrower; that is allowed for, and so is ' + n(m.truing) + ' mm to sand off all round.' : ''),
+    'On the rim: ' + n(d.diameter) + ' mm across and ' + n(d.width) + ' mm wide, on a rim of ' + n(d.rim.diameter) + ' × ' + n(d.rim.width) + ' mm, ' + (d.rim.kind === 'flat' ? 'flat.' : 'with a ridge of ' + n(d.rim.ridgeWidth) + ' × ' + n(d.rim.ridgeHeight, 2) + ' mm ' + (d.rim.kind === 'ridge' ? 'round it.' : 'at both edges.')),
+    'As it comes out of the mould: ' + n(2 * c.outside, 2) + ' mm across and ' + insideLine(d) + '.' + (c.stretch > 0.05 ? ' Stretched over the rim its wall gets a little thinner; that is allowed for, and so is ' + n(m.truing) + ' mm to sand off all round.' : ''),
     slick ? 'A slick.' : 'Tread ' + n(d.tread.depth) + ' mm deep, ' + d.tread.repeats + ' blocks round. ' + Math.round(L.touching * 100) + ' % of it touches the road.',
     '',
     'PARTS TO PRINT',
@@ -98,8 +106,8 @@ export function tyreReadme(name: string, d: TyreDesign, L: TyreLayout, files: re
     '',
   ].join('\n');
 }
-/** The cast size in one line, for the page. */
-export function castLine(d: TyreDesign) {
-  const c = castTyre(d);
-  return 'Cast ' + n(2 * c.outside, 2) + ' × ' + n(c.width, 2) + ' mm, hole ' + n(2 * c.bore, 2) + ' mm';
+/** The inside of the cast tyre in words. */
+export function insideLine(d: TyreDesign) {
+  const c = castTyre(d), low = Math.min(...c.inside.map((q) => q[0]));
+  return n(2 * low, 2) + ' mm inside' + (d.rim.kind === 'flat' ? '' : d.rim.kind === 'ridge' ? ', with a channel of ' + n(2 * c.channel, 2) + ' mm for the ridge' : ', and ' + n(2 * c.channel, 2) + ' mm at both edges');
 }

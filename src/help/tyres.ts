@@ -5,17 +5,18 @@ export default [
     id: 'tyres',
     title: 'Tyres',
     note: 'Design a slot car tyre and print the mould to cast it in.',
-    words: 'tyre tire mould mold cast casting urethane silicone rubber slick rim hub grip diameter',
+    words: 'tyre tire mould mold cast casting urethane silicone rubber slick rim hub grip diameter ridge rib channel inside flange',
     tools: ['tyres'],
     related: ['tyre-tread', 'tyre-casting', 'library'],
     body: `<ol class="help-howto">
       <li>Choose a tyre under <b>Ready-made tyres</b> that comes near yours.</li>
       <li>Under <b>Tyre</b>, set the diameter and width as you measure them on the car, with the tyre on its rim.</li>
-      <li>Under <b>Rim</b>, set the size of your rim. Measure the part the tyre sits on. Has it a groove round the middle, the tyre gets a rib that drops into it.</li>
+      <li>Under <b>Rim</b>, take the shape that looks like your rim, then set its sizes. Most rims have a raised ridge round the middle. The tyre gets a channel inside that drops over it. <b>Cut open</b> shows how it sits.</li>
       <li>Under <b>Mould</b>, choose how many you make at once and how you make them. <b>Apart</b> shows how the parts go together.</li>
       <li><b>Export mould</b> gives the STL files, one 3MF with everything on plates, and the steps for this mould in README.txt.</li>
     </ol>
-    <p>A tyre stretched over its rim gets thinner and narrower. Foundry works out the size to cast, so it comes to your size on the rim. The line under the picture shows it.</p>
+    <p>Measure a rim over the ridge and beside it: half the difference is the height of the ridge. Do not go by the name of a rim; shops round it off.</p>
+    <p>The wall of a tyre gets thinner when it is stretched over its rim. Foundry works out the size to cast, so it comes to your size on the rim. The line under the picture shows it.</p>
     <p class="help-tip"><b>Tip:</b> nobody can say beforehand how tight a tyre has to sit: it depends on the rubber. Leave the two spare cores on, cast one tyre with each, and keep the one that holds.</p>`,
   },
   {
@@ -55,7 +56,7 @@ export default [
       <li>Put the block in its tray, a core in every hole and the collar on top.</li>
       <li>Mix what it says under <b>To mix</b>. Pour a thin stream on one side of each core.</li>
       <li>Let it set, take the collar off and slice the rubber flush with the block.</li>
-      <li>Take the core out first. Then the tyre can fold inwards and comes loose.</li>
+      <li>Open the halves, or push the core up from below. The tyre comes out on its core. Work it off over the ridge, as you take a tyre off a rim.</li>
       <li>Sand it round on the sanding hub, in a drill at low speed.</li>
     </ol>
     <p>Air in the tread is the hardest part. Brush some rubber into the pattern before you fill the mould. Builders with a pressure pot get the best tread.</p>

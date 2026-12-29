@@ -1093,14 +1093,14 @@ export function createEngine(wasm: Wasm) {
     }),
     // A tyre on its rim and the parts of its mould, for the 3D view, and what the page tells about them.
     tyreParts: ({ tyre, plate }: Posted) => {
-      const layout = tyreLayout(tyre, plate), worn = buildTyre(wasm, tyre);
+      const layout = tyreLayout(tyre, plate), worn = buildTyre(wasm, tyre), open = buildTyre(wasm, tyre, true);
       let mould: TyrePart[] = [];
       try {
         mould = buildTyreMould(wasm, tyre, plate);
         const describe = (parts: TyrePart[]) => describeParts(parts, { plate }).map((p, i) => ({ ...p, quantity: parts[i].quantity, copies: parts[i].copies ?? [], apart: parts[i].apart, size: parts[i].solid.boundingBox(), volume: parts[i].solid.volume() }));
-        return { layout, worn: describe(worn), mould: describe(mould) };
+        return { layout, worn: describe(worn), open: describe(open), mould: describe(mould) };
       } finally {
-        for (const p of [...worn, ...mould]) p.solid.delete();
+        for (const p of [...worn, ...open, ...mould]) p.solid.delete();
       }
     },
     // The mould as STL files, each part as it prints, standing on the plate.

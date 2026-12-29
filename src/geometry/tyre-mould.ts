@@ -2,7 +2,7 @@
 // the print: a tray, a block with the road face, cores and a filling collar.
 // In silicone: printed tyres on the pins of a box, and the same loose cores.
 // Everything prints upright, so layer lines run round the tyre as it rolls.
-import { castTyre, checkTyre, roadRadius, roadStations, type CastTyre, type TyreDesign } from './tyre-design.ts';
+import { castTyre, checkTyre, rimProfile, roadRadius, roadStations, sidewall, type CastTyre, type TyreDesign } from './tyre-design.ts';
 import { isSlick, treadFacts, treadGrid, treadHooks, treadSolid } from './tyre-tread.ts';
 import type { Deletable, Manifold, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -28,8 +28,23 @@ const SEGMENTS = 144;
 /** The handle of a core above the mould, and the pin below it, mm. */
 const HANDLE = 9, PIN = 3.5, FLOOR = 5, EDGE = 2.4, COLLAR = 3, SOCKET = 5;
 /** An M3 screw: its hole, head and nut, mm. */
-const SCREW = { hole: 3.3, head: 6.2, headDeep: 3.2, nut: 5.8, nutDeep: 2.7, least: 7.6 };
+const SCREW = { hole: 3.3, head: 6, headDeep: 3.2, nut: 5.8, nutDeep: 2.7, least: 7 };
 const LENGTHS = [8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100];
+
+/**
+ * A profile (radius, height) that prints without support: a step that hangs
+ * over is given a slope, into the narrower side. up: it prints on its head.
+ */
+function printable(p: readonly Vec2[], up: boolean): Vec2[] {
+  return p.map((q, i): Vec2 => {
+    const before = p[i - 1], after = p[i + 1];
+    // Standing, the underside of a wider part hangs over; on its head, the top of it.
+    if (up && before && before[1] === q[1] && before[0] > q[0]) return [q[0], q[1] + ease(before[0] - q[0], after ? after[1] - q[1] : 0)];
+    if (!up && after && after[1] === q[1] && after[0] > q[0]) return [q[0], q[1] - ease(after[0] - q[0], before ? q[1] - before[1] : 0)];
+    return [q[0], q[1]];
+  });
+}
+const ease = (step: number, room: number) => Math.max(0, Math.min(0.55 * step, 0.6 * room));
 
 /** How the mould is laid out: what the parts are made to, and what the page tells about it. */
 export interface TyreLayout {
@@ -77,13 +92,17 @@ export function tyreLayout(raw: TyreDesign, plate?: { width: number; depth: numb
   const z = roadStations(cast);
   for (let i = 1; i < z.length; i++) area += ((z[i] - z[i - 1]) * (roadRadius(cast, z[i]) ** 2 + roadRadius(cast, z[i - 1]) ** 2)) / 2;
   const grooves = grid.depth.reduce((a, b) => a + b, 0) / grid.depth.length * (d.tread.depth ? cast.depth / d.tread.depth : 0) * 2 * Math.PI * R * cast.width;
-  const one = (Math.PI * (area - cast.bore ** 2 * cast.width) - (slick ? 0 : grooves)) / 1000;
+  let hole = 0, side = 0;
+  cast.inside.slice(1).forEach((q, i) => { hole += ((q[1] - cast.inside[i][1]) * (q[0] ** 2 + cast.inside[i][0] ** 2)) / 2; });
+  const arch: Vec2[] = [[cast.bore, 0], ...sidewall(cast), [roadRadius(cast, 0), 0]];
+  for (let i = 1; i < arch.length; i++) side += (arch[i][0] ** 2 - arch[i - 1][0] ** 2) * -(arch[i][1] + arch[i - 1][1]) / 2;
+  const one = (Math.PI * (area - hole + side) - (slick ? 0 : grooves)) / 1000;
   const top = (Math.PI * (roadRadius(cast, cast.width) ** 2 - cast.bore ** 2) * m.cut) / 1000;
-  const deep = cast.width + m.cut + SOCKET + cover, box = ((block.x + 2 * cover) * (block.y + 2 * cover) * deep) / 1000;
+  const deep = cast.width + m.cut + Math.max(SOCKET, cast.bulge) + cover, box = ((block.x + 2 * cover) * (block.y + 2 * cover) * deep) / 1000;
   return {
     cast, halves, places, block, screws: { at, length }, hooks, touching: facts.touching, smallest: facts.smallest,
     one, all: (one + top) * m.count,
-    silicone: printed ? 0 : box - (m.count * Math.PI * (area + (cast.width * 0 + m.cut) * R * R) + m.count * Math.PI * cast.bore ** 2 * SOCKET) / 1000,
+    silicone: printed ? 0 : box - (m.count * Math.PI * (area + side + m.cut * R * R) + m.count * Math.PI * cast.bore ** 2 * SOCKET) / 1000,
   };
 }
 
@@ -108,25 +127,23 @@ export function buildTyreMould(wasm: Wasm, raw: TyreDesign, plate?: { width: num
     if (tread) own(tread);
     const face = roadStations(cast).map((z): Vec2 => [roadRadius(cast, z), z]);
     // The tyre as a solid plug without its hole, with the tread cut in: the shape of the cavity.
-    const plug = (extra = 0) => {
-      const s = spin([[0, 0], ...face, ...(extra ? [[face.at(-1)![0], w + extra] as Vec2] : []), [0, w + extra]]);
+    const wall = sidewall(cast), plug = (extra = 0) => {
+      const s = spin([[0, 0], [cast.bore, 0], ...wall, ...face, ...(extra ? [[face.at(-1)![0], w + extra] as Vec2] : []), [0, w + extra]]);
       return tread ? less(s, [tread]) : s;
     };
-    const rib = cast.rib && { lo: w / 2 - (cast.rib.width * cast.scale) / 2, hi: w / 2 + (cast.rib.width * cast.scale) / 2, h: cast.rib.height };
-    // A core: a cylinder as thick as the hole, with a groove that makes the rib. Its walls slope, so it prints upright.
-    const coreOf = (bore: number, from: number, to: number, at: number) => {
-      const ring: Vec2[] = [[0, from], [bore, from]];
-      if (rib) ring.push([bore, at + rib.lo], [bore - rib.h, at + rib.lo + rib.h * 0.6], [bore - rib.h, at + rib.hi - rib.h * 0.6], [bore, at + rib.hi]);
-      return spin([...ring, [bore, to], [0, to]]);
-    };
+    // A core: the rim again, a little smaller. Its ridge makes the channel in the tyre.
+    const coreOf = (c: CastTyre, from: number, to: number, at: number, up: boolean) =>
+      spin([[0, from], [c.bore, from], ...printable(c.inside, up).map(([r, z]): Vec2 => [r, z + at]), [c.bore, to], [0, to]]);
     if (m.way === 'print') {
-      const own2 = m.middle === 'rim', rimR = d.rim.diameter / 2, side = own2 ? (w - d.rim.width) / 2 : 0;
+      const own2 = m.middle === 'rim', rimR = cast.bore, side = own2 ? (w - d.rim.width) / 2 : 0;
       const outer = { x: block.x + 2 * (play + EDGE), y: block.y + 2 * (play + EDGE) }, lip = Math.min(4, w * 0.45);
       // The tray: the bottom of the mould, with an edge that holds the block.
       const pinR = Math.max(1.2, Math.min(cast.bore - 1.5, 6)), push = Math.min(4, pinR);
       const holes = own2 ? [tube(d.rim.axle / 2 + 0.08, -FLOOR - 1, side + 1)] : [tube(pinR + play / 2, -PIN - 0.4, 1), tube(push / 2, -FLOOR - 1, 0)];
       const raised = own2 && side > 0.05 ? [tube(rimR, -0.5, side)] : [];
-      const tray = less(all([less(box(outer.x, outer.y, -FLOOR, lip), [box(block.x + 2 * play, block.y + 2 * play, 0, lip + 1, 1.5)]), ...raised.flatMap(everywhere)]), holes.flatMap(everywhere));
+      // The sidewall you see bulges down into the tray.
+      const dish = wall.length ? [spin([[cast.bore, 0.01], [cast.bore, 0], ...wall, [face[0][0], 0], [face[0][0], 0.01]])] : [];
+      const tray = less(all([less(box(outer.x, outer.y, -FLOOR, lip), [box(block.x + 2 * play, block.y + 2 * play, 0, lip + 1, 1.5)]), ...raised.flatMap(everywhere)]), [...holes, ...dish].flatMap(everywhere));
       add({ id: 'tray', name: 'Tray', role: 'tray', solid: copy(tray), quantity: 1, apart: [0, 0, -14] });
       // The block, whole or in halves that screw together.
       const cavity = plug(1), whole = less(box(block.x, block.y, 0, w), everywhere(cavity));
@@ -158,35 +175,34 @@ export function buildTyreMould(wasm: Wasm, raw: TyreDesign, plate?: { width: num
         add({ id: 'cap', name: 'Rim cap', role: 'core', solid: cap.translate([...places[0], 0]), quantity: places.length, copies, apart: [0, 0, 34] });
       } else {
         const cross = own(own(own(M.cylinder(4 * cast.bore, 1.6, 1.6, 24, true)).rotate([90, 0, 0])).translate([0, 0, top - HANDLE / 2]));
-        const core = (grip: number) => { const bore = castTyre(d, grip).bore; return less(all([coreOf(bore, 0, top, 0), spin([[0, -PIN], [pinR - 0.4, -PIN], [pinR, -PIN + 0.4], [pinR, 0.1], [0, 0.1]])]), bore > 4 ? [cross] : []); };
+        const core = (grip: number) => { const c = castTyre(d, grip), bore = c.bore; return less(all([coreOf(c, 0, top, 0, true), spin([[0, -PIN], [pinR - 0.4, -PIN], [pinR, -PIN + 0.4], [pinR, 0.1], [0, 0.1]])]), bore > 4 ? [cross] : []); };
         // Upside down on the plate: the handle below, the pin on top.
         add({ id: 'core', name: 'Core', role: 'core', solid: core(d.grip).translate([...places[0], 0]), quantity: places.length, copies, flip: true, apart: [0, 0, 34] });
         spares(d).forEach((grip, i) => add({ id: 'core-' + (i ? 'tighter' : 'looser'), name: 'Core, ' + grip + ' % grip', role: 'core', solid: core(grip).translate([block.x / 2 + 12 + 2.4 * cast.bore * (i + 0.5), 0, 0]), quantity: 1, flip: true, apart: [0, 0, 0] }));
       }
     } else {
       // Printed tyres on the pins of a box: poured round, they leave their shape and a hole that holds the core straight.
-      const high = w + m.cut, cover = Math.max(5, m.wall), deep = high + SOCKET + cover, inner = { x: block.x + 2 * cover, y: block.y + 2 * cover }, wallT = 2.4;
+      const high = w + m.cut, cover = Math.max(5, m.wall), deep = high + Math.max(SOCKET, cast.bulge) + cover, inner = { x: block.x + 2 * cover, y: block.y + 2 * cover }, wallT = 2.4;
       const lean = Math.tan((2 * Math.PI) / 180) * deep, room = own(M.hull([box(inner.x, inner.y, 0, 0.01, 3), box(inner.x + 2 * lean, inner.y + 2 * lean, deep, deep + 0.01, 3)]));
       const pin = spin([[0, -0.5], [cast.bore, -0.5], [cast.bore, high + SOCKET - 0.6], [cast.bore - 0.6, high + SOCKET], [0, high + SOCKET]]);
       const cup = all([less(box(inner.x + 2 * lean + 2 * wallT, inner.y + 2 * lean + 2 * wallT, -3, deep, 4), [room]), ...everywhere(pin)]);
       add({ id: 'box', name: 'Pouring box', role: 'box', solid: copy(cup), quantity: 1, apart: [0, 0, -16] });
       // The side that is cut off stands on the floor of the box, so the tyre itself starts above it.
-      const lower = m.cut > 0 ? [tube(face[0][0], 0, m.cut + 0.01)] : [], master = less(all([own(plug().translate([0, 0, m.cut])), ...lower]), [tube(cast.bore + Math.max(0.05, play / 2), -1, high + 1)]);
+      const lower = m.cut > 0 ? [tube(face.at(-1)![0], 0, m.cut + 0.01)] : [], master = less(all([own(own(plug().rotate([180, 0, 0])).translate([0, 0, high])), ...lower]), [tube(cast.bore + Math.max(0.05, play / 2), -1, high + cast.bulge + 1)]);
       add({ id: 'master', name: 'Printed tyre', role: 'master', solid: master.translate([...places[0], 0]), quantity: places.length, copies, apart: [0, 0, 26] });
       const base = SOCKET - 0.6, core = (grip: number) => {
-        const bore = castTyre(d, grip).bore, top = base + high + HANDLE;
+        const c = castTyre(d, grip), top = base + high + HANDLE;
         // The same pin hole for every core: only what is in the tyre changes.
         const foot = cast.bore - 0.05;
-        return all([coreOf(bore, base, top, base), spin([[0, 0], [foot - 0.6, 0], [foot, 0.6], [foot, base + 0.05], [0, base + 0.05]])]);
+        return all([coreOf(c, base, top, base, false), spin([[0, 0], [foot - 0.6, 0], [foot, 0.6], [foot, base + 0.05], [0, base + 0.05]])]);
       };
       const x0 = inner.x / 2 + lean + wallT + 10 + cast.bore;
       [d.grip, ...spares(d)].forEach((grip, i) => add({ id: i ? 'core-' + (i === 1 ? 'looser' : 'tighter') : 'core', name: i ? 'Core, ' + grip + ' % grip' : 'Core', role: 'core', solid: core(grip).translate([x0 + i * (2 * cast.bore + 6), 0, 0]), quantity: i ? 1 : places.length, apart: [0, 0, 0] }));
     }
     if (m.hub) {
       // As the rim, on a screw or an axle: to sand the tyre round in a drill.
-      const r = d.rim.diameter / 2, W = d.rim.width, g = d.rim, half = g.grooveWidth / 2, ring: Vec2[] = [[0, 0], [r, 0]];
-      if (g.groove) ring.push([r, W / 2 - half], [r - g.grooveDepth, W / 2 - half + 0.01], [r - g.grooveDepth, W / 2 + half - Math.min(half, g.grooveDepth)], [r, W / 2 + half]);
-      const hub = less(spin([...ring, [r, W], [0, W]]), [tube(Math.min(m.hubBore / 2 + 0.05, r - 0.8), -1, W + 1)]);
+      const W = d.rim.width, r = d.rim.diameter / 2, line = onRim(d);
+      const hub = less(spin([[0, 0], ...printable(line, false), [0, W]]), [tube(Math.min(m.hubBore / 2 + 0.05, Math.min(...line.map((q) => q[0])) - 0.8), -1, W + 1)]);
       add({ id: 'hub', name: 'Sanding hub', role: 'hub', solid: hub.translate([-(block.x / 2 + 14 + r + (m.way === 'silicone' ? 14 : 0)), 0, 0]), quantity: 1, apart: [0, 0, 0] });
     }
     return parts;
@@ -202,19 +218,39 @@ export function spares(d: TyreDesign) {
   return d.mould.spares && d.mould.middle === 'core' ? [Math.max(0, d.grip - 1.5), Math.min(15, d.grip + 1.5)] : [];
 }
 
-/** The tyre as it sits on its rim, and the rim, to look at. */
-export function buildTyre(wasm: Wasm, raw: TyreDesign): TyrePart[] {
+/** The rim itself: its radius at each height, from 0 to its width. */
+export function onRim(d: TyreDesign): Vec2[] {
+  const side = (d.width - d.bulge - d.rim.width) / 2, W = d.rim.width;
+  // The tyre can be narrower than the rim: the ends of the rim are its own.
+  return rimProfile(d).map(([r, z], i, all): Vec2 => [r, i === 0 ? 0 : i === all.length - 1 ? W : Math.max(0, Math.min(W, z - side))]);
+}
+
+/** The tyre as it sits on its rim, and the rim, to look at. open: a quarter cut away, to see how it holds. */
+export function buildTyre(wasm: Wasm, raw: TyreDesign, open = false): TyrePart[] {
   const d = checkTyre(raw), C = wasm.CrossSection;
   // The size it has when it is worn: as if cast without stretch, shrink or anything to sand off.
   const c = castTyre({ ...d, grip: 0, rubber: { ...d.rubber, shrink: 0 }, mould: { ...d.mould, truing: 0, middle: 'core' } });
   const spin = (ring: Vec2[]) => { const s = new C([ring], 'NonZero'), v = s.revolve(SEGMENTS); s.delete(); return v; };
-  const face = roadStations(c).map((z): Vec2 => [roadRadius(c, z), z]), r = d.rim.diameter / 2, z0 = (d.width - d.rim.width) / 2, z1 = z0 + d.rim.width;
-  let tyre = spin([[r, 0], ...face, [r, d.width]]);
+  const face = roadStations(c).map((z): Vec2 => [roadRadius(c, z), z]), z0 = (c.width - d.rim.width) / 2, z1 = z0 + d.rim.width, r = Math.min(...rimProfile(d).map((q) => q[0]));
+  let tyre = spin([...c.inside.slice().reverse(), ...sidewall(c), ...face]);
   const tread = treadSolid(wasm, d.tread, c, SEGMENTS);
   if (tread) { const cut = tyre.subtract(tread); tyre.delete(); tread.delete(); tyre = cut; }
   // A plain dished wheel.
   const lip = Math.max(0.8, r * 0.13), web = Math.max(1, d.rim.width * 0.25), a = d.rim.axle / 2, boss = Math.max(a + 0.8, r * 0.28);
-  const rim = a + 1 < r - lip ? spin([[a, z0], [boss, z0], [boss, (z0 + z1) / 2 - web / 2], [r - lip, (z0 + z1) / 2 - web / 2], [r - lip, z0], [r - 0.02, z0], [r - 0.02, z1], [r - lip, z1], [r - lip, (z0 + z1) / 2 + web / 2], [boss, (z0 + z1) / 2 + web / 2], [boss, z1], [a, z1]]) : spin([[a, z0], [r - 0.02, z0], [r - 0.02, z1], [a, z1]]);
+  const outer = onRim(d).map(([q, z]): Vec2 => [q - 0.02, z + z0]), mid = (z0 + z1) / 2;
+  let rim = a + 1 < r - lip ? spin([[a, z0], [boss, z0], [boss, mid - web / 2], [r - lip, mid - web / 2], [r - lip, z0], ...outer, [r - lip, z1], [r - lip, mid + web / 2], [boss, mid + web / 2], [boss, z1], [a, z1]]) : spin([[a, z0], ...outer, [a, z1]]);
+  // The side you see on top, and for a look inside a quarter taken out.
+  const D = d.diameter + 4, box = open ? wasm.Manifold.cube([D, D, D]).translate([0, -D, -D / 2]) : null;
+  [tyre, rim] = [tyre, rim].map((s) => {
+    const up = s.rotate([180, 0, 0]), at = up.translate([0, 0, c.width]);
+    s.delete();
+    up.delete();
+    if (!box) return at;
+    const cut = at.subtract(box);
+    at.delete();
+    return cut;
+  });
+  box?.delete();
   return [
     { id: 'tyre', name: 'Tyre', role: 'tyre', solid: tyre, quantity: 1, apart: [0, 0, 0], shown: true },
     { id: 'rim', name: 'Your rim', role: 'rim', solid: rim, quantity: 1, apart: [0, 0, 0], shown: true },
