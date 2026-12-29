@@ -54,10 +54,24 @@ try {
   assert.equal(await field('brB').inputValue(), '84.1');
   await field('brB').fill('150');
   assert.equal(await field('brDeg').inputValue(), '10.6');
+  // Stone to begin with; its settings show, and another kind brings its own pillars.
+  assert.equal(await field('brTruss').inputValue(), 'stone');
+  await field('brStone').selectOption('rubble');
+  await field('brCrown').fill('15');
+  await press('apply');
+  assert.deepEqual([await field('brStone').inputValue(), await field('brCrown').inputValue()], ['rubble', '15']);
+  assert.equal(await field('brDepth').isVisible(), false);
+  await shot('0-stone-plan');
+  await press('solid');
+  await page.waitForTimeout(1500);
+  await shot('0-stone-solid');
+  await press('plan');
   await field('brTruss').selectOption('timber');
+  assert.deepEqual([await field('brPillar').inputValue(), await field('brEvery').inputValue(), await field('brSize').inputValue()], ['steel', '2', '14']);
+  assert.equal(await field('brStone').isVisible(), false);
   await field('brEvery').fill('1');
   await press('apply');
-  assert.ok((await parts()) > many, 'a pillar at every joint');
+  assert.notEqual(await parts(), many);
   assert.equal(await field('brTruss').inputValue(), 'timber');
   await shot('1-plan');
   await press('solid');
@@ -65,7 +79,7 @@ try {
   await shot('2-solid');
   await press('plan');
   await press('undo');
-  assert.equal(await field('brTruss').inputValue(), 'steel');
+  assert.equal(await field('brTruss').inputValue(), 'stone');
   await press('redo');
   await press('bridge-turn');
   await press('bridge-off');

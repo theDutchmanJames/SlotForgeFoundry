@@ -4,8 +4,9 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { pillarsOf, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
-import { angleOf, bridgePanel, bridgeStates, bridgeSteps, chainOf, liftChain, runOf, tidyBridges, underTruss } from '../src/planner-bridge.ts';
+import { pillarsOf, STONE_BRIDGE, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
+import { archBetween } from '../src/geometry/stone-fascia.ts';
+import { angleOf, bridgeKind, bridgePanel, bridgeStates, bridgeSteps, chainOf, liftChain, runOf, tidyBridges, underTruss } from '../src/planner-bridge.ts';
 import { newLayout, placeSource, setElevation, surfaces, validateLayout, type Layout, type PieceDef } from '../src/planner-model.ts';
 import { defaultTrack, trackParameters } from '../src/track.ts';
 
@@ -15,11 +16,16 @@ const engine = createEngine(wasm), plate = { width: 200, depth: 200, margin: 0 }
 const run = (deg = 12, more: Partial<BridgeRun> = {}): BridgeRun => ({ joints: [0, 200, 400, 600, 800, 1000], origin: [0, 0], angle: 0, start: 0, slope: Math.tan((deg * Math.PI) / 180), left: 70, right: 70, high: 12, ...more });
 const kind = (more: Partial<TrussSettings> = {}): TrussSettings => ({ ...TRUSS_DEFAULTS, ...more });
 
+const stone = (more: Partial<TrussSettings> = {}): TrussSettings => kind({ ...STONE_BRIDGE, ...more });
 const tries: [string, BridgeRun, TrussSettings][] = [
   ['steel, 12 degrees', run(), kind()],
   ['timber on stone, 30 degrees', run(30), kind({ truss: 'timber', pillar: 'pier', size: 22, every: 1 })],
   ['a railing on columns, level', run(0, { start: 80 }), kind({ place: 'above', pillar: 'columns', every: 3 })],
   ['a girder, turned on the table', run(8, { angle: 2.1, origin: [300, -120], start: 40, left: 55, right: 80 }), kind({ truss: 'plate' })],
+  ['stone arches, 12 degrees', run(12, { start: 40, joints: [0, 160, 320, 480] }), stone()],
+  ['steep stone, turned on the table', run(30, { angle: 2.1, origin: [300, -120], left: 55, right: 80, joints: [0, 170, 340, 510] }), stone({ stone: 'rubble', arch: 'pointed', parapet: 0 })],
+  ['low brick arches over two joints', run(4, { joints: [0, 200, 400, 600, 800] }), stone({ every: 2, stone: 'brick', arch: 'flat' })],
+  ['level stone, wide arches cut for the plate', run(0, { start: 150, joints: [0, 350, 700] }), stone({ stones: 150, face: 3 })],
   ['pillars alone', run(10), kind({ truss: 'none', pillar: 'columns' })],
 ];
 for (const [name, r, t] of tries)
@@ -137,6 +143,65 @@ test('what is no straight row is refused, and a broken bridge says so without st
   assert.throws(() => validateBridges([{ id: 'b', nodes: ['x'], settings: {} }], new Set()), /Invalid bridge/);
   const nodes = [{ id: 'low', h: [0, 0] }, { id: 'high', h: [90, 90] }];
   assert.equal(underTruss({ a: 'low', b: 'high', clearance: 78 }, { nodes, bridges: [{ id: 'b', nodes: ['high'], settings: kind({ depth: 30 }) }] } as never).clearance, 48);
+});
+test('stone faces: flat on the side of the road and the pillars, their stones up on the plate, each an L with its own leg', () => {
+  const work = new SolidWorkshop(wasm);
+  try {
+    const r = run(12, { start: 40, joints: [0, 160, 320, 480] }), parts = trussBridge(work, r, stone(), plate), faces = parts.filter((p) => /-face-/.test(p.id)), of = (p: (typeof parts)[number]) => p.solid.boundingBox();
+    assert.equal(faces.length, 6, 'one for every arch on each side, the last with both its legs');
+    for (const p of faces) {
+      const left = p.id.includes('left'), { min, max } = of(p);
+      assert.ok(Math.abs(left ? min[1] - 70 : max[1] + 70) < 1e-6, p.id + ' lies against the road');
+      assert.ok(Math.abs(min[2]) < 1e-6, p.id + ' stands on the table');
+      p.printPose!((solid) => {
+        const box = solid.boundingBox(), size = [box.max[0] - box.min[0], box.max[1] - box.min[1]], back = solid.slice(box.min[2] + 0.01), above = solid.project();
+        assert.ok(size.every((v) => v <= 200.01), p.id + ' fits the plate: ' + size);
+        assert.ok(box.max[2] - box.min[2] < 5.2, p.id + ' is a flat plate');
+        // Nothing hangs over: its back is its whole outline.
+        assert.ok(Math.abs(back.area() - above.area()) < 0.5, p.id + ' lies flat');
+        back.delete();
+        above.delete();
+      }, true);
+    }
+    // Every pillar reaches from the one face to the other, to glue them to.
+    for (const p of parts.filter((q) => /pillar|head/.test(q.id))) assert.ok(Math.abs(of(p).min[1] + 70) < 1e-6 && Math.abs(of(p).max[1] - 70) < 1e-6, p.id);
+    // Without a wall above it, it stays under the road; with one it stands out above it.
+    const low = trussBridge(work, r, stone({ parapet: 0 }), plate).filter((p) => /-face-/.test(p.id)), high = (list: typeof low) => Math.max(...list.map((p) => of(p).max[2])), road = 40 + 480 * r.slope + 12 * Math.hypot(1, r.slope);
+    assert.ok(high(low) < road && high(low) > road - 1, high(low) + ' under ' + road);
+    assert.ok(Math.abs(high(faces) - road - 8) < 0.01);
+  } finally { work.close(); }
+});
+test('stone arches stay under the road at any slope, and get lower where there is no room', () => {
+  for (const kindOf of ['round', 'flat', 'pointed']) for (const deg of [0, 5, 15, 30]) for (const at of [0, 20, 60, 200]) {
+    const slope = Math.tan((deg * Math.PI) / 180), roof = (u: number) => at + slope * u - 12, arch = archBetween(20, 170, roof, slope, kindOf);
+    if (!arch) { assert.ok(roof(170) < 60, kindOf + deg + '/' + at); continue; }
+    assert.ok(arch.from >= 20 && arch.to <= 170.01 && arch.spring >= 2.9, JSON.stringify([kindOf, deg, at, arch.spring]));
+    for (const [u, z] of arch.line) assert.ok(z <= roof(u) + 0.01);
+  }
+});
+test('stone: its notes, what the menu brings along, and a bridge saved before it had these settings', () => {
+  const high = run(0, { start: 100 });
+  assert.deepEqual(trussNotes(high, stone()), []);
+  assert.match(trussNotes(high, stone({ pillar: 'none' })).join(), /Without pillars nothing holds the stone faces/);
+  assert.match(trussNotes(high, stone({ every: 5 })).join(), /longest arch spans/);
+  for (const bad of [{ face: 0.5 }, { arch: 'odd' }, { stone: 'jelly' }, { crown: 2 }, { parapet: -1 }, { joint: NaN }]) assert.throws(() => validateTruss(stone(bad as never)));
+  const menu = (values: Record<string, string>) => { const els = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, dataset: { plField: k } }])); return { els, form: { querySelector: (q: string) => els[/"(\w+)"/.exec(q)![1]] } }; };
+  const a = menu({ brTruss: 'stone', brPillar: 'steel', brEvery: '2', brSize: '18' });
+  bridgeKind(a.form as never, a.els.brTruss as never, 'steel');
+  assert.deepEqual([a.els.brPillar.value, a.els.brEvery.value, a.els.brSize.value], ['pier', '1', '18'], 'a size of your own stays');
+  assert.deepEqual(bridgeKind(a.form as never, a.els.brTruss as never, 'stone'), []);
+  const { layout, row } = layoutOf(3), chain = chainOf(layout, defs, row);
+  liftChain(layout, defs, chain, 0, 90);
+  const { face, arch, crown, parapet, stone: _s, stones, joint, ...old } = stone();
+  layout.bridges = [{ id: 'b', nodes: chain.ids, settings: old as never }];
+  assert.doesNotThrow(() => validateLayout(JSON.parse(JSON.stringify(layout))));
+  const [state] = bridgeStates(layout, defs, surfaces(layout, defs));
+  assert.deepEqual([face, arch, crown, parapet, stones, joint], (['face', 'arch', 'crown', 'parapet', 'stones', 'joint'] as const).map((k) => state.bridge.settings[k]));
+  const html = bridgePanel(state, chain, (_k, now) => now);
+  assert.match(html, /name="pl-brCrown"[^>]*value="12"/);
+  assert.doesNotMatch(html, /Round columns/);
+  assert.match(bridgeSteps(state, []), /Glue the stone faces to the side of the road and the pillars/);
+  assert.equal(underTruss({ a: 'low', b: 'high', clearance: 78 }, { nodes: [{ id: 'low', h: [0, 0] }, { id: 'high', h: [90, 90] }], bridges: [{ id: 'b', nodes: ['high'], settings: old }] } as never).clearance, 66);
 });
 test('a pillar leaves room for the road below it', () => {
   const { layout, row } = layoutOf(4), chain = chainOf(layout, defs, row);

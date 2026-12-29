@@ -27,6 +27,7 @@ export const PART_COLOURS: ReadonlyArray<readonly [string, string, string, reado
   ['offroad', 'Off-road parts', 'Loose surfaces, logs, rails and pins', ['offroad'], '#c9a66b'],
   ['clip', 'Clips and keepers', 'Joining the pieces', ['clip', 'retainer'], '#e5484d'],
   ['support', 'Supports', 'Under bridges and slopes', ['support'], '#727b86'],
+  ['stoneBridge', 'Stone bridges', 'Long bridges with stone arches', ['stoneBridge'], '#b8a684'],
 ];
 const HEX = /^#[0-9a-f]{6}$/i;
 /** The view's colours by role, from the colours of your own. */

@@ -24,8 +24,8 @@ import { esc, icon } from './ui.ts';
 import { createPlanView } from './planner-view.ts';
 import { plateDrawing } from './plate-drawing.ts';
 import { fitPlate } from './geometry/plate.ts';
-import { bridgePanel, bridgeStates, bridgeSteps, bridgeTyped, chainOf, liftChain, newBridgePanel, readBridge, tidyBridges, underTruss, type BridgeState, type Chain } from './planner-bridge.ts';
-import { TRUSS_DEFAULTS } from './geometry/truss-bridge.ts';
+import { bridgeKind, bridgePanel, bridgeStates, bridgeSteps, bridgeTyped, chainOf, liftChain, newBridgePanel, readBridge, tidyBridges, underTruss, type BridgeState, type Chain } from './planner-bridge.ts';
+import { STONE_BRIDGE, TRUSS_DEFAULTS } from './geometry/truss-bridge.ts';
 import {
   newLayout,
   endsOf,
@@ -1133,6 +1133,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   }
   // The grounds as they were laid out last: a rock or a prop that moves leaves them alone.
   let ofGrounds: { key: string; plans: GroundPlan[] } = { key: '', plans: [] };
+  // The supports as they were made last: a change elsewhere leaves a bridge as it is.
+  let ofSupports: { key: string; blocks: SupportBlock[] } = { key: '', blocks: [] };
   let ofTrack: { key: string; loops?: GroundLoop[]; bends?: TrackBend[] } = { key: '' };
   async function calculate(next: PlannerLayout, models: Defs) {
     if (viewMode === 'solid') {
@@ -1144,9 +1146,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       requests = supportRequests(rows),
       spans = bridgeStates(next, models, rows, plate),
       standing = spans.flatMap((b, i) => (b.run ? [{ id: 'bridge-' + (i + 1), run: b.run, settings: b.bridge.settings }] : []));
-    const blocks: SupportBlock[] = requests.length || standing.length
-      ? await call('plannerSupports', { requests, bridges: standing, plate })
-      : [];
+    const supportCall = { requests, bridges: standing, plate }, supportKey = JSON.stringify(supportCall);
+    if (ofSupports.key !== supportKey) ofSupports = { key: supportKey, blocks: requests.length || standing.length ? await call('plannerSupports', supportCall) : [] };
+    const blocks = ofSupports.blocks;
     const clear = hits.map((h) => underTruss(h, next));
     const net = endsOf(next, models);
     // Ends that touch but stay apart because their slots are out of line.
@@ -3832,9 +3834,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const flat = chain.a === 0 && chain.b === 0, b = flat ? Math.min(500, Math.round(chain.length * 0.14)) : chain.b;
       await edit((n) => {
         liftChain(n, defs, chain, chain.a, b);
-        (n.bridges ??= []).push({ id: crypto.randomUUID(), nodes: chain.ids, settings: { ...TRUSS_DEFAULTS } });
+        (n.bridges ??= []).push({ id: crypto.randomUUID(), nodes: chain.ids, settings: { ...TRUSS_DEFAULTS, ...STONE_BRIDGE } });
       });
-      return message('The bridge stands. Set its height, its trusses and its pillars here.');
+      return message('The bridge stands. Set its height, its sides and its pillars here.');
     }
     if (key === 'bridge-turn') {
       const state = bridgeAt(choice.selected), { chain, why } = chainNow(state?.bridge.nodes ?? []);
@@ -4166,7 +4168,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (isInfillField(input.dataset.plField)) return fillField(input);
     if (isGroundField(input.dataset.plField) || isRockField(input.dataset.plField) || isHillField(input.dataset.plField) || isPropField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
+    const kind = input.dataset.plField === 'brTruss' ? String(draft.get('brTruss') ?? bridgeAt(choice.selected)?.bridge.settings.truss) : '';
     if (input.type !== 'number' && keepDraft(input)) {
+      if (kind) for (const el of bridgeKind($('.pl-selection'), input, kind)) keepDraft(el);
       panel();
       drawMap();
       return;
