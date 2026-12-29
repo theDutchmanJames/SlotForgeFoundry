@@ -203,15 +203,55 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
   }
   // The last leg stays on the plate before it, if there is room.
   if (areas.length > 1) { const joined = both([areas.at(-2)!.area, areas.at(-1)!.area]); if (fits(joined)) { areas.pop(); areas.at(-1)!.area = joined; } }
-  const pieces: typeof areas = [], HOLD = 16;
+  const pieces: typeof areas = [], HOLD = 20;
   /** Where no upright cut goes: at a joint of the road, and where the joining plate behind it would meet a pillar. */
   const busy = (u: number) => run.joints.some((x) => abs(x - u) < HOLD + 8) || leg.some((v) => u > v.a - HOLD - 3 && u < v.b + HOLD + 3);
   const free = (u: number) => { for (let d = 0; d < 50; d++) for (const s of [1, -1]) if (!busy(u + s * d)) return u + s * d; return u; };
   const rows = coursesOf(t.stone, k, max(top(0), top(L))), level = (z: number) => rows.reduce((best, q) => (abs(q - z) < abs(best - z) ? q : best), Infinity);
   interface Cut { up: boolean; at: number; of: CrossSection }
+  /**
+   * Upright cuts where the stone is deep, near the legs, so that no cut comes
+   * in the thin stone at the top of an arch and one whole plate runs on under
+   * a joint of the road that hangs there. Null when upright cuts alone do not do.
+   */
+  const deepCuts = (area: CrossSection): number[] | null => {
+    const { min: b0, max: b1 } = area.bounds(), n = max(2, ceil((b1[0] - b0[0]) / 3)), at = Array.from({ length: n + 1 }, (_, i) => b0[0] + ((b1[0] - b0[0]) * i) / n), low = at.map(() => Infinity), high = at.map(() => -Infinity);
+    for (const ring of area.toPolygons()) ring.forEach(([x, z], i) => {
+      const [p, q] = ring[(i + 1) % ring.length], long = b1[0] - b0[0], from = ((min(x, p) - b0[0]) / long) * n, to = ((max(x, p) - b0[0]) / long) * n;
+      // A corner counts for the places on both sides of it.
+      for (const j of [floor(from), ceil(from)]) if (j <= n) { low[j] = min(low[j], x < p ? z : q); high[j] = max(high[j], x < p ? z : q); }
+      for (const j of [floor(to), ceil(to)]) if (j <= n) { low[j] = min(low[j], x < p ? q : z); high[j] = max(high[j], x < p ? q : z); }
+      for (let j = ceil(from); j <= to; j++) { const v = abs(p - x) < 1e-9 ? z : z + ((q - z) * (at[j] - x)) / (p - x); low[j] = min(low[j], v); high[j] = max(high[j], v); }
+    });
+    const deep = at.map((u, i) => (busy(u) ? -1 : min(45, under(u) - low[i])));
+    let reach: { worth: number; cuts: number[] }[] = at.map((_, i) => (i ? { worth: -Infinity, cuts: [] } : { worth: Infinity, cuts: [] }));
+    for (let k = 1; k < 9; k++) {
+      const next = at.map((): { worth: number; cuts: number[] } => ({ worth: -Infinity, cuts: [] }));
+      for (let i = 1; i <= n; i++) {
+        if (i < n && deep[i] <= 0) continue;
+        let z0 = low[i], z1 = high[i];
+        for (let j = i - 1; j >= 0; j--) {
+          z0 = min(z0, low[j]);
+          z1 = max(z1, high[j]);
+          const w = at[i] - at[j] + 0.2, h = z1 - z0 + 0.2;
+          if (!((w <= A && h <= B) || (w <= B && h <= A))) break;
+          if (w < 30 || reach[j].worth === -Infinity) continue;
+          const worth = min(reach[j].worth, i < n ? deep[i] : Infinity);
+          if (worth > next[i].worth) next[i] = { worth, cuts: i < n ? [...reach[j].cuts, at[i]] : reach[j].cuts };
+        }
+      }
+      if (next[n].worth > -Infinity) return next[n].cuts;
+      reach = next;
+    }
+    return null;
+  };
   /** The fewest plates that a strip can be cut into, upright and level. */
   const divide = (area: CrossSection): { list: CrossSection[]; cuts: Cut[] } => {
-    const b = area.bounds();
+    const b = area.bounds(), good = deepCuts(area);
+    if (good) {
+      const ends = [-99, ...good, L + 99], list = ends.slice(1).map((e, j) => and(area, flat([rect(ends[j] + (j ? room / 2 : 0), -9, e - (j < good.length ? room / 2 : 0), HIGH)])));
+      if (list.every(fits)) return { list, cuts: good.map((u) => ({ up: true, at: u, of: area })) };
+    }
     let best: { list: CrossSection[]; cuts: Cut[] } | null = null;
     for (let n = 1; n < 9 && (!best || best.list.length > n); n++) {
       const at = Array.from({ length: n - 1 }, (_, j) => free(b.min[0] + ((b.max[0] - b.min[0]) * (j + 1)) / n)), ends = [-99, ...at, L + 99];
@@ -259,13 +299,18 @@ export function stoneFascia(T: Tools, run: FasciaRun, t: FasciaSettings, plate: 
     }
     found.forEach((s, j) => pieces.push({ key: key + (j ? '-' + (j + 1) : ''), name: name + s.name, area: s.area }));
     // Behind a cut, a plate that holds both sides.
-    let n = 0;
+    let n = 0, room2 = behind;
     for (const c of cuts) {
-      const back = own(and(and(c.of, behind), flat([c.up ? rect(c.at - HOLD, max(0, under(c.at) - 60), c.at + HOLD, HIGH) : rect(-99, c.at - HOLD, L + 99, c.at + HOLD)])).offset(-1.2, 'Miter'));
+      const back = own(and(and(c.of, room2), flat([c.up ? rect(c.at - HOLD, max(0, under(c.at) - 60), c.at + HOLD, HIGH) : rect(-99, c.at - HOLD, L + 99, c.at + HOLD)])).offset(-1.2, 'Miter'));
       for (const s of whole([back])) {
         const b = s.bounds(), i0 = c.up ? 0 : 1;
         // It has to reach well over the cut on both sides, and fit the plate itself.
-        if (s.area() > 60 && b.min[i0] < c.at - 5 && b.max[i0] > c.at + 5 && fits(s)) { n++; joiners.push({ key: key + '-' + n, name: name + '.' + n, solid: own(s.extrude(2)) }); }
+        if (s.area() > 60 && b.min[i0] < c.at - 5 && b.max[i0] > c.at + 5 && fits(s)) {
+          n++;
+          joiners.push({ key: key + '-' + n, name: name + '.' + n, solid: own(s.extrude(2)) });
+          // Where an upright and a level cut meet, the next one stops beside it.
+          room2 = less(room2, s);
+        }
       }
     }
   }

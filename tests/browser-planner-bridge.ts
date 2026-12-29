@@ -56,6 +56,7 @@ try {
   assert.equal(await field('brDeg').inputValue(), '10.6');
   // Stone to begin with; its settings show, and another kind brings its own pillars.
   assert.equal(await field('brTruss').inputValue(), 'stone');
+  assert.equal(await field('brEvery').inputValue(), '2');
   await field('brStone').selectOption('rubble');
   await field('brCrown').fill('15');
   await press('apply');

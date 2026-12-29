@@ -4,7 +4,7 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { pillarsOf, STONE_BRIDGE, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
+import { pillarsOf, STONE_BRIDGE, stoneSag, TRUSS_DEFAULTS, trussBridge, trussCuts, trussNotes, validateBridges, validateTruss, type BridgeRun, type TrussSettings } from '../src/geometry/truss-bridge.ts';
 import { archBetween } from '../src/geometry/stone-fascia.ts';
 import { angleOf, bridgeKind, bridgePanel, bridgeStates, bridgeSteps, chainOf, liftChain, runOf, tidyBridges, underTruss } from '../src/planner-bridge.ts';
 import { newLayout, placeSource, setElevation, surfaces, validateLayout, type Layout, type PieceDef } from '../src/planner-model.ts';
@@ -147,7 +147,7 @@ test('what is no straight row is refused, and a broken bridge says so without st
 test('stone faces: flat on the side of the road and the pillars, their stones up on the plate, each an L with its own leg', () => {
   const work = new SolidWorkshop(wasm);
   try {
-    const r = run(12, { start: 40, joints: [0, 160, 320, 480] }), parts = trussBridge(work, r, stone(), plate), faces = parts.filter((p) => /-face-/.test(p.id)), of = (p: (typeof parts)[number]) => p.solid.boundingBox();
+    const r = run(12, { start: 40, joints: [0, 160, 320, 480] }), parts = trussBridge(work, r, stone({ every: 1 }), plate), faces = parts.filter((p) => /-face-/.test(p.id)), of = (p: (typeof parts)[number]) => p.solid.boundingBox();
     assert.equal(faces.length, 6, 'one for every arch on each side, the last with both its legs');
     for (const p of faces) {
       const left = p.id.includes('left'), { min, max } = of(p);
@@ -166,10 +166,35 @@ test('stone faces: flat on the side of the road and the pillars, their stones up
     // Every pillar reaches from the one face to the other, to glue them to.
     for (const p of parts.filter((q) => /pillar|head/.test(q.id))) assert.ok(Math.abs(of(p).min[1] + 70) < 1e-6 && Math.abs(of(p).max[1] - 70) < 1e-6, p.id);
     // Without a wall above it, it stays under the road; with one it stands out above it.
-    const low = trussBridge(work, r, stone({ parapet: 0 }), plate).filter((p) => /-face-/.test(p.id)), high = (list: typeof low) => Math.max(...list.map((p) => of(p).max[2])), road = 40 + 480 * r.slope + 12 * Math.hypot(1, r.slope);
+    const low = trussBridge(work, r, stone({ every: 1, parapet: 0 }), plate).filter((p) => /-face-/.test(p.id)), high = (list: typeof low) => Math.max(...list.map((p) => of(p).max[2])), road = 40 + 480 * r.slope + 12 * Math.hypot(1, r.slope);
     assert.ok(high(low) < road && high(low) > road - 1, high(low) + ' under ' + road);
     assert.ok(Math.abs(high(faces) - road - 8) < 0.01);
   } finally { work.close(); }
+});
+test('stone carries a joint between two pillars: half the pillars, no cut near it, and the plates joined where the stone is deep', () => {
+  const at = (deg: number, n: number) => run(deg, { start: 60, joints: Array.from({ length: n + 1 }, (_, i) => i * 200) });
+  // A short arch that is left over comes at the low end.
+  assert.deepEqual([pillarsOf(at(8, 4), stone()).stands, pillarsOf(at(8, 5), stone()).stands], [[0, 2, 4], [0, 1, 3, 5]]);
+  const work = new SolidWorkshop(wasm);
+  try {
+    const r = at(8, 4), parts = trussBridge(work, r, stone(), plate), faces = parts.filter((p) => /-face-left/.test(p.id)).map((p) => p.solid.boundingBox());
+    assert.equal(parts.filter((p) => /-foot-/.test(p.id)).length, 3);
+    for (const x of [200, 600]) {
+      const over = faces.filter(({ min, max }) => min[0] < x && max[0] > x);
+      assert.equal(over.length, 1, 'one plate runs on past the joint at ' + x);
+      assert.ok(over[0].min[0] < x - 25 && over[0].max[0] > x + 25);
+      const beam = parts.find((p) => /-beam-/.test(p.id) && Math.abs(p.solid.boundingBox().min[0] + 5 - x) < 1)!.solid.boundingBox();
+      assert.ok(Math.abs(beam.min[1] + 70) < 1e-6 && Math.abs(beam.max[1] - 70) < 1e-6, 'its beam reaches both faces');
+    }
+    const joiners = parts.filter((p) => /-joiner-left/.test(p.id)).map((p) => p.solid.boundingBox());
+    assert.ok(joiners.length >= 3);
+    for (const { min, max } of joiners) assert.ok(max[2] - min[2] > 18, 'joined over ' + (max[2] - min[2]) + ' mm');
+  } finally { work.close(); }
+  // Thinner stone and longer arches bend more, and only then is there a warning.
+  const r = at(0, 6), sag = (span: number, more = {}) => stoneSag(r, stone(more), span);
+  assert.ok(sag(200) < sag(400) && sag(400) < 0.5 && sag(600) > 0.8 && sag(400, { crown: 6, parapet: 0 }) > 0.8 && sag(400, { face: 4 }) < sag(400) * 0.6);
+  assert.deepEqual(trussNotes(r, stone()), []);
+  assert.match(trussNotes(r, stone({ every: 3 })).join(), /may sag/);
 });
 test('stone arches stay under the road at any slope, and get lower where there is no room', () => {
   for (const kindOf of ['round', 'flat', 'pointed']) for (const deg of [0, 5, 15, 30]) for (const at of [0, 20, 60, 200]) {
@@ -183,12 +208,12 @@ test('stone: its notes, what the menu brings along, and a bridge saved before it
   const high = run(0, { start: 100 });
   assert.deepEqual(trussNotes(high, stone()), []);
   assert.match(trussNotes(high, stone({ pillar: 'none' })).join(), /Without pillars nothing holds the stone faces/);
-  assert.match(trussNotes(high, stone({ every: 5 })).join(), /longest arch spans/);
+  assert.match(trussNotes(high, stone({ every: 5 })).join(), /longest arch spans 1000 mm and may sag about [\d.]+ mm/);
   for (const bad of [{ face: 0.5 }, { arch: 'odd' }, { stone: 'jelly' }, { crown: 2 }, { parapet: -1 }, { joint: NaN }]) assert.throws(() => validateTruss(stone(bad as never)));
   const menu = (values: Record<string, string>) => { const els = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, dataset: { plField: k } }])); return { els, form: { querySelector: (q: string) => els[/"(\w+)"/.exec(q)![1]] } }; };
   const a = menu({ brTruss: 'stone', brPillar: 'steel', brEvery: '2', brSize: '18' });
   bridgeKind(a.form as never, a.els.brTruss as never, 'steel');
-  assert.deepEqual([a.els.brPillar.value, a.els.brEvery.value, a.els.brSize.value], ['pier', '1', '18'], 'a size of your own stays');
+  assert.deepEqual([a.els.brPillar.value, a.els.brEvery.value, a.els.brSize.value], ['pier', '2', '18'], 'a size of your own stays');
   assert.deepEqual(bridgeKind(a.form as never, a.els.brTruss as never, 'stone'), []);
   const { layout, row } = layoutOf(3), chain = chainOf(layout, defs, row);
   liftChain(layout, defs, chain, 0, 90);

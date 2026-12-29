@@ -83,7 +83,7 @@ export default [
       <li>Set the height at both ends, or the angle it <b>Climbs at</b>.</li>
       <li>Under <b>Sides</b>, <b>Stone arches</b> gives flat plates with a leg over each pillar and an arch to the next. They print with their stones up. Glue them to the side of the road and the pillars.</li>
       <li>Choose the <b>Arches</b> and the <b>Stones</b>, how much <b>Stone above an arch</b> stays, and the height of the <b>Wall above the road</b>.</li>
-      <li>A truss carries the road over its joints. So you can leave pillars out: set <b>One at every so many joints</b>. Where a road passes below, a pillar is left out by itself.</li>
+      <li>The stone faces and the trusses carry the road over its joints. So you need fewer pillars: set <b>One at every so many joints</b>. With 2, every arch carries one joint. Foundry warns you when a long arch may sag. Where a road passes below, a pillar is left out by itself.</li>
       <li>Pillars come in parts no higher than your printer. The print kit has a text with the steps.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> measure your tallest car and leave some room above it. The space counts from the lower road, not from the table.</p>`,

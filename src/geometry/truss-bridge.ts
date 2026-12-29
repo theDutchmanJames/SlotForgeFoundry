@@ -32,8 +32,8 @@ export interface TrussSettings extends FasciaSettings {
   screws: boolean;
 }
 export const TRUSS_DEFAULTS: Readonly<TrussSettings> = Object.freeze({ truss: 'steel', place: 'below', depth: 36, thick: 5, every: 2, pillar: 'steel', size: 14, tall: 180, screws: true, ...FASCIA_DEFAULTS });
-/** What a stone bridge begins with: a stout pillar under every joint. */
-export const STONE_BRIDGE = Object.freeze({ truss: 'stone', pillar: 'pier', every: 1, size: 24 });
+/** What a stone bridge begins with: a stout pillar under every other joint; the stone carries the one between. */
+export const STONE_BRIDGE = Object.freeze({ truss: 'stone', pillar: 'pier', every: 2, size: 24 });
 export const TRUSS_LIMITS = Object.freeze({
   depth: [12, 150, 'The height of the truss', ' mm'], thick: [3, 12, 'The thickness of the truss', ' mm'], every: [1, 8, 'The number of joints from pillar to pillar', ''],
   size: [8, 60, 'The thickness of a pillar', ' mm'], tall: [40, 600, 'The highest part of a pillar', ' mm'], ...FASCIA_LIMITS,
@@ -85,10 +85,13 @@ const LEAST = BEAM.high + 0.5;
 /** Which joints get a pillar: both ends and every so many; where one has no room, its neighbours carry. */
 export function pillarsOf(run: BridgeRun, t: TrussSettings): { stands: number[]; spans: number[]; missing: number[] } {
   const last = run.joints.length - 1, under = (i: number) => run.start + run.slope * run.joints[i], step = t.truss === 'none' ? 1 : t.every, wanted: number[] = [];
+  // Stone counts from the high end: a short arch that is left over comes where the bridge is low.
+  const flip = (i: number) => (t.truss === 'stone' && run.slope >= 0 ? last - i : i);
   for (let i = 0; i < last; i += step) wanted.push(i);
   // No short span left over at the end: the last one before it moves up.
   if (wanted.length > 1 && last - wanted.at(-1)! < step / 2) wanted.pop();
   wanted.push(last);
+  wanted.splice(0, wanted.length, ...wanted.map(flip).sort((a, b) => a - b));
   const missing = t.pillar === 'none' ? wanted : wanted.filter((i) => run.blocked?.includes(i)), stands = wanted.filter((i) => !missing.includes(i));
   // The table carries a low end.
   const held = [...new Set([...stands, ...run.joints.map((_, i) => i).filter((i) => under(i) < LEAST)])].sort((a, b) => a - b);
@@ -96,13 +99,23 @@ export function pillarsOf(run: BridgeRun, t: TrussSettings): { stands: number[];
   if (held.length) { if (held[0] > 0) spans.push(2 * run.joints[held[0]]); if (held.at(-1)! < last) spans.push(2 * (run.joints[last] - run.joints[held.at(-1)!])); }
   return { stands, spans, missing: t.pillar === 'none' ? [] : missing };
 }
+/**
+ * How far the stone faces bend between two pillars, mm: as two plain beams, as
+ * deep as they are at the top of the arch, under the road and a car of 300 g.
+ * On the safe side: near the legs they are deeper, and the road itself helps.
+ */
+export function stoneSag(run: BridgeRun, t: TrussSettings, span: number): number {
+  const clear = max(0, span - t.size), deep = t.crown + run.high + t.parapet, stiff = 2000 * ((2 * t.face * deep ** 3) / 12), road = (run.left + run.right) * run.high * 5e-6;
+  return ((3 * clear ** 3) / 48 + (5 * road * clear ** 4) / 384) / stiff;
+}
 /** What to know about a bridge before printing it, in plain words. */
 export function trussNotes(run: BridgeRun, t: TrussSettings): string[] {
-  const stone = t.truss === 'stone', strip = t.crown + run.high + t.parapet;
+  const stone = t.truss === 'stone';
   const { spans, missing, stands } = pillarsOf(run, t), out: string[] = [], longest = max(0, ...spans), deg = (atan(abs(run.slope)) * 180) / PI;
   if (missing.length) out.push(missing.length === 1 ? 'One pillar has no room to stand, so it is left out.' : missing.length + ' pillars have no room to stand, so they are left out.');
   if (stone) {
-    if (longest > 12 * strip) out.push(`The longest arch spans ${Math.round(longest)} mm. Put a pillar at more joints, or leave more stone above the arch.`);
+    const sag = stoneSag(run, t, longest);
+    if (sag > 0.8) out.push(`The longest arch spans ${Math.round(longest)} mm and may sag about ${sag.toFixed(1)} mm under a car. Put a pillar at more joints, leave more stone above the arch, or make the plate thicker.`);
     if (t.pillar === 'none' && run.start + run.slope * run.joints.at(-1)! > 40) out.push('Without pillars nothing holds the stone faces upright. Add stone piers and glue the faces to them.');
   } else if (t.truss === 'none' ? missing.length > 0 : longest > 12 * t.depth) out.push(t.truss === 'none' ? 'Without a truss a joint without a pillar hangs. Add a truss.' : `The longest span is ${Math.round(longest)} mm. A truss of at least ${ceil(longest / 12)} mm high carries that better.`);
   if (!stands.length && t.pillar !== 'none') out.push('This road is too low for pillars.');
