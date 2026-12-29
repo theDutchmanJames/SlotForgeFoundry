@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isRise, ridgesOn, riseAt, RISE_KINDS } from '../src/geometry/offroad-rise.ts';
-import { offroadGround, OFFROAD_SKIN, OFFROAD_STUFF, offroadStrips, type OffroadSite } from '../src/geometry/offroad-surface.ts';
+import { offroadGround, OFFROAD_SKIN, OFFROAD_STUFF, hasTracks, offroadStrips, standsOnSide, tooHighToStand, type OffroadSite } from '../src/geometry/offroad-surface.ts';
 import { OFFROAD_TYPES, offroadStart, validateOffroad, type OffroadSettings } from '../src/geometry/offroad.ts';
 import { highestFor, judgeOffroad, READY_CARS } from '../src/offroad-links.ts';
 
@@ -45,7 +45,7 @@ for (const kind of RISE_KINDS)
       }
       // Water does not lie on a slope.
       const g = offroadGround(o, site());
-      for (let s = -20; s < 40; s += 3) for (const { from, to } of offroadStrips(o, site(), 0)) for (let v = from + 8; v < to - 8; v += 3) { const [h, stuff] = g(s, v); if (h > 8) assert.ok(stuff !== OFFROAD_STUFF.water && !(stuff >= 33 && stuff < 36), type + ' has water at ' + h); }
+      for (let s = -20; s < 40; s += 3) for (const { from, to } of offroadStrips(o, site(), 0)) for (let v = from + 8; v < to - 8; v += 3) { const [h, stuff] = g(s, v); assert.ok(stuff !== OFFROAD_STUFF.water && !(stuff >= 33 && stuff < 36), type + ' has water at ' + h); }
     }
   });
 test('hills that roll on are as they were, and a patch has a rise of its own', () => {
@@ -59,4 +59,30 @@ test('the car check drives over it: a drop arm manages more than a rally car, an
   assert.ok(raid > rally && raid >= 5, raid + ' and ' + rally);
   console.log('  highest rise: raid car ' + raid + ' mm, quad ' + highestFor(o, site(), READY_CARS.quad) + ' mm, rally car ' + rally + ' mm');
   assert.ok(judgeOffroad({ ...(o as object), offroadHeight: 30 } as never, site(), READY_CARS.rally).some((f) => f.tone === 'bad'));
+});
+test('wheel tracks lie level on top: no slope across them, on small hills or a big rise, to the edge of the road', () => {
+  let kinds = 0;
+  for (const kind of RISE_KINDS) for (const [type] of OFFROAD_TYPES[kind]) {
+    if (!hasTracks({ offroadType: type })) continue;
+    kinds++;
+    for (const [offroadForm, offroadHeight] of [['rise', 18], ['rise', 9], ['waves', 6]] as const) for (const half of [70, 57.5]) for (const offroadPrint of ['side', 'flat']) {
+      // Without the relief itself, the height across the lane is that of the ground under it.
+      const o = { ...offroadStart(kind, type), offroadForm, offroadHeight, offroadPrint, offroadRough: 0 }, at = { ...site(), half }, g = offroadGround(o, at);
+      for (let s = -60; s <= 60; s += 6) for (const [lane, way] of [[32.5, 1], [32.5, -1], [-32.5, -1]] as const) {
+        const row = [-5.5, -3, 0, 3, 5.5].map((d) => lane + way * (25 + d)).filter((v) => Math.abs(v) < half - 1.5).map((v) => g(s, v)[0]);
+        if (row.length < 5) continue;
+        // One side of a track is as high as the other: what is left is the rut that wanders a little.
+        assert.ok(Math.abs((row[0] + row[1] - row[3] - row[4]) / 2) < 2.6, [type, offroadForm, offroadHeight, half, offroadPrint, s, lane, way, row.map((h) => h.toFixed(1))].join(' '));
+      }
+    }
+  }
+  assert.equal(kinds, 7);
+  const low = { kind: 'straight', ...rise('snow', 'tracks', { offroadHeight: 8 }) }, high = { ...low, offroadHeight: 18 };
+  assert.deepEqual([standsOnSide(low, site()), standsOnSide(high, site()), tooHighToStand(high, site()), standsOnSide({ ...high, offroadType: 'drifts' }, site())], [true, false, true, true]);
+});
+test('a longer drop arm takes a higher rise', () => {
+  const o = { kind: 'straight', length: 200, width: 140, ...rise('snow', 'tracks') } as never, at = [6, 12, 20, 30].map((drop) => highestFor(o, site(), { ...READY_CARS.quad, drop }));
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] >= at[i - 1], at.join());
+  assert.ok(at[2] > at[0] + 4, at.join());
+  console.log('  quad with an arm of 6, 12, 20 and 30 mm: ' + at.join(', ') + ' mm');
 });

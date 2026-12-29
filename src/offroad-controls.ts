@@ -43,6 +43,7 @@ import {
   type OffroadTrack,
 } from './offroad-links.ts';
 import { isRise, RISE_KINDS } from './geometry/offroad-rise.ts';
+import { hasTracks, tooHighToStand } from './geometry/offroad-surface.ts';
 
 type Key = keyof OffroadSettings;
 type Values = Record<string, unknown>;
@@ -70,7 +71,9 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(hill, 'offroadHill', 'offroadHillPart');
   const rises = pads && ROLLING.includes(kind), rise = rises && isRise(o);
   show(rises, 'offroadForm');
-  show(rise, 'offroadTop', 'offroadHump', 'offroadRidges');
+  show(rise, 'offroadTop', 'offroadHump');
+  // Under wheel tracks a rise is level across.
+  show(rise && !hasTracks(o), 'offroadRidges');
   show((rolling && !rise) || type === 'humps', 'offroadWave');
   show(rolling, 'offroadDiff');
   show(['rocky', 'wood', 'path'].includes(kind) || SIZED.includes(type), 'offroadSize');
@@ -84,13 +87,15 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(logs && o.offroadCount > 1, 'offroadSpacing', 'offroadStagger');
   show(TRACKS.includes(type), 'offroadTrack');
   show(type === 'twin', 'offroadGap');
-  show(['ford', 'pool', 'holes', 'mruts'].includes(type), 'offroadWater');
+  show(['ford', 'pool', 'holes', 'mruts'].includes(type) && !rise, 'offroadWater');
   show(type === 'arch' || type === 'twin' || (deck && piece.kind !== 'curve'), 'offroadRails');
   // A high part that prints on its side needs a longer slope than can be set here, to stand on: see slotTaper.
-  const stands = pads && side && !fused && piece.kind !== 'curve' && o.offroadHeight - 0.8 >= OFFROAD_LIMITS.offroadSlotSlope[1];
+  const stands = pads && !hasTracks(o) && side && !fused && piece.kind !== 'curve' && o.offroadHeight - 0.8 >= OFFROAD_LIMITS.offroadSlotSlope[1];
   show(on && !tray && !mix, 'offroadRough', 'offroadSeed');
   show(on && !tray && !mix && !stands, 'offroadSlotSlope');
-  show(pads && !tray, 'offroadBetween', 'offroadFall', 'offroadStart', 'offroadEnd');
+  show(pads && !tray, 'offroadBetween', 'offroadStart', 'offroadEnd');
+  // With wheel tracks it falls only beside them, where a strip beside the slot has already ended.
+  show(pads && !tray && !(strip && hasTracks(o) && o.offroadStrip < o.offroadTrack / 2), 'offroadFall');
   show(loose && piece.kind === 'curve', 'offroadBend');
   show(pads && (piece.lanes ?? 2) > 1, 'offroadLanes');
   show(patch, 'offroadLength', 'offroadAt');
@@ -186,8 +191,8 @@ export function offroadControls(p: Values) {
       wrap('offroadType', shown, choice('offroadType', words.offroadType!, o.offroadType, types) + '<p class="hint" data-offroad-about hidden></p>') + note('clash'), true) +
     any(['offroadInserts'], shown, details('On this piece', wrap('offroadInserts', shown, mixControls(o.offroadInserts)), true)) +
     part('Bridge', pick('offroadSlot', 'The slot') + pick('offroadOpen', 'Under the bridge') + number('offroadArches', 'Number of arches', 1)) +
-    part('Height', slide('offroadHeight', 'Height above the road', 'low', 'high', 1, 20, 0.5) + slide('offroadHill', 'The road rises by', 'low', 'high', 2, 60, 1) +
-      '<div class="offroad-top"><p class="hint" data-offroad-top></p><button type="button" class="secondary full" data-offroad-act="highest">Highest for my car</button></div>' +
+    part('Height', slide('offroadHeight', 'Height above the road', 'low', 'high', 1, 30, 0.5) + slide('offroadHill', 'The road rises by', 'low', 'high', 2, 60, 1) +
+      '<div class="offroad-top">' + BY_HEIGHT.map((key) => carSize(key, carNow())).join('') + '<p class="hint">Travel is how far the guide can drop below its place on a flat road. A longer arm takes higher ground. Foundry keeps both for every piece.</p><p class="hint" data-offroad-top></p><button type="button" class="secondary full" data-offroad-act="highest">Highest for my car</button></div>' +
       pick('offroadHillPart', 'This piece is', hint('With a way up and a way down, a hill can be as many pieces long as you like: put level pieces of the same height in between.')) +
       fold('Lower in places', slide('offroadBetween', 'Between the wheels', 'lower, more room', 'as high', undefined, undefined, 5) + note('trench') +
       slide('offroadFall', 'Falls to the outside', 'level', 'rounded', undefined, undefined, 5) +
@@ -247,6 +252,9 @@ function keepCar(next: MyCar) {
 }
 export const carNow = (m: MyCar = myCar()): OffroadCar => READY_CARS[m.car] ?? m.own;
 
+/** What of the car decides most how high the ground can be: asked for right where the height is set. */
+const BY_HEIGHT: readonly (keyof OffroadCar)[] = ['drop', 'room'];
+const carSize = (key: keyof OffroadCar, car: OffroadCar) => { const [low, high, label] = CAR_LIMITS[key]; return '<label class="field"><span>' + label + '</span><span class="input-wrap"><input type="number" step="any" min="' + low + '" max="' + high + '" data-offroad-size="' + key + '" value="' + car[key] + '"><small>mm</small></span></label>'; };
 const carControls = () => {
   const m = myCar(), car = carNow(m);
   return (
@@ -254,10 +262,7 @@ const carControls = () => {
     '<div class="offroad-drive"><div data-offroad-side role="img" aria-label="Your car on this surface, from the side"></div>' +
     '<div class="offroad-ride"><button type="button" class="secondary" data-offroad-act="drive">Drive over it</button><input type="range" min="0" max="1000" value="450" data-offroad-place aria-label="Place of the car"></div></div>' +
     '<div class="offroad-found" data-offroad-found role="status"></div>' +
-    more('Measure your car', CAR_KEYS.map((key) => {
-      const [, , label] = CAR_LIMITS[key];
-      return '<label class="field"><span>' + label + '</span><span class="input-wrap"><input type="number" step="any" data-offroad-size="' + key + '" value="' + car[key] + '"><small>mm</small></span></label>';
-    }).join('') + '<p class="hint">These are estimates to start with. Measure your own car, and let a test print decide. Foundry keeps your car for every piece.</p>')
+    more('Measure your car', CAR_KEYS.filter((key) => !BY_HEIGHT.includes(key)).map((key) => carSize(key, car)).join('') + '<p class="hint">These are estimates to start with. Measure your own car, and let a test print decide. Foundry keeps your car for every piece.</p>')
   );
 };
 
@@ -313,7 +318,8 @@ export function syncOffroadControls(form: HTMLFormElement) {
   form.querySelector<HTMLElement>('[data-offroad-none]')!.hidden = about;
   tell('[data-offroad-about]', [isHill(o) && ABOUT.hill, ABOUT[o.offroadType], piece.kind !== 'straight' && OFFROAD_TYPES[o.offroadKind]?.some(([id]) => HILL_TYPES.includes(id)) && 'Where the road itself rises, the piece has to be a straight.'].filter(Boolean).join(' '));
   tell('[data-offroad-holes]', isHill(o) ? '' : o.offroadHoles === 'grid' ? 'Every hole is in the same pattern, so that any surface fits on any piece with holes.' : '');
-  tell('[data-offroad-print]', printNote(o, piece));
+  const flat = shownPiece && o.offroadPrint === 'side' && piece.kind !== 'curve' && hasOffroad(o) && tooHighToStand({ ...shownPiece, ...o } as OffroadTrack, siteOf({ ...shownPiece, ...o } as OffroadTrack));
+  tell('[data-offroad-print]', flat ? 'With wheel tracks on top, this height leaves no room to stand on its side: it prints flat side down. Lower it to print it on its side.' : printNote(o, piece));
   tell('[data-offroad-note="trench"]', shown.has('offroadBetween') && o.offroadBetween < 85 ? 'Lower than under the wheels: it can look like driving in a trench.' : '');
   tell('[data-offroad-note="wheels"]', o.offroadWheels !== 'both' && shown.has('offroadWheels') ? 'Under the wheels of one side only, the car leans over. Keep it low.' : '');
   const reach = carNow().wide / 2;
@@ -454,9 +460,18 @@ function drawSide() {
   const box = shownForm?.querySelector('[data-offroad-side]');
   if (box && ride) box.innerHTML = sideView(ride, place);
 }
+/** What stops the car just above the highest it manages, so that it is clear which of its sizes would help. */
+let topWhy = { key: '', text: '' };
+export function stopsAbove(p: OffroadTrack, high: number): string {
+  const key = heightKey(p) as 'offroadHeight' | 'offroadHill', more = high + 0.3;
+  if (!high || more > OFFROAD_LIMITS[key][1]) return '';
+  const q = { ...p, [key]: more };
+  return judgeOffroad(q, siteOf(q), carNow()).find((f) => f.tone !== 'good' && !SIDEWAYS.has(f.field ?? ''))?.text ?? '';
+}
 function drawFound() {
   const form = shownForm, p = shownPiece;
   if (!form || !p) return;
+  if (topFor === topKeyOf(p) && topWhy.key !== topFor) topWhy = { key: topFor, text: stopsAbove(p, top) };
   const known = doneFor === keyOf(p), box = form.querySelector<HTMLElement>('[data-offroad-found]')!, html = findingRows(found);
   box.classList.toggle('stale', !known);
   if (known && box.dataset.drawn !== html) {
@@ -466,7 +481,7 @@ function drawFound() {
   }
   const line = form.querySelector<HTMLElement>('[data-offroad-top]')!, now = Number(p[heightKey(p)]), knownTop = topFor === topKeyOf(p);
   if (knownTop) {
-    put(line, !top ? 'Even the lowest is more than this car should manage.' : now > top + 0.05 ? 'More than your car should manage: up to ' + mm(top) + ' here.' : 'Your car should manage up to ' + mm(top) + ' here.');
+    put(line, !top ? 'Even the lowest is more than this car should manage.' : now > top + 0.05 ? 'More than your car should manage: up to ' + mm(top) + ' here.' : 'Your car should manage up to ' + mm(top) + ' here.' + (topWhy.key === topFor && topWhy.text ? ' Above that: ' + topWhy.text : ''));
     line.classList.toggle('over', now > top + 0.05);
   } else put(line, 'Working out what your car can manage…');
 }

@@ -149,7 +149,7 @@ export default [
     id: 'offroad',
     title: 'Off-road',
     note: 'Dunes, rocks, snow, mud, crossings and obstacles on a piece of track, and what your car can manage.',
-    words: 'rally raid desert dunes big rise hill sand rocks mud snow ice logs bridge water hill bump pins test strip obstacle insert boulder tyre stage puddle resin',
+    words: 'rally raid desert dunes big rise hill sand rocks mud snow ice logs bridge water hill bump drop arm travel tracks pins test strip obstacle insert boulder tyre stage puddle resin',
     tools: ['track/offroad'],
     related: ['trackside', 'track-print'],
     body: `<ul class="help-list">
@@ -162,6 +162,8 @@ export default [
       <li><b>Ready-made stages</b> fill the piece in one click, and <b>Surprise me</b> makes one up. Undo brings back what was there.</li>
       <li><b>Pools and puddles</b> can be <b>Empty</b>: a closed hollow for clear resin, or to model yourself.</li>
       <li><b>Your car</b> shows a car driving over it and says in words what goes wrong. Choose the car that is most like yours, or fill in your own sizes under <b>Measure your car</b>.</li>
+      <li>Under <b>Height</b>, set the <b>Travel of the drop arm</b>: how far the guide of your car can drop below its place on a flat road. A longer arm takes higher ground. <b>Room under the car</b> counts too: over a sharp top, the belly can touch first.</li>
+      <li>Wheel tracks lie level on top, and the ground slopes down beside them. High ones print flat, because there is no room for the slope they need to stand on their side.</li>
       <li><b>Highest for my car</b> sets the height to the most that car should manage.</li>
       <li>A car on a high surface sits further from the track, so its magnet holds less. At speed, a steep crest can throw the guide out of the slot. Keep fast parts low.</li>
       <li><b>Lift</b>, below the 3D view, lifts the loose parts off the road so that you can look under them.</li>

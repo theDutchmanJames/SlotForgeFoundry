@@ -23,7 +23,7 @@ const short = (c: FullCar): OffroadCar => ({ drop: c.guideTravel, room: c.cleara
 export const READY_CARS: Readonly<Record<string, OffroadCar>> = Object.freeze({ raid: short(OFFROAD_CARS.raid), quad: short(OFFROAD_CARS.quad), rally: short(OFFROAD_CARS.rally) });
 /** Lowest and highest value of each number of a car, with its name. */
 export const CAR_LIMITS: Readonly<Record<keyof OffroadCar, readonly [number, number, string]>> = Object.freeze({
-  drop: [0, 40, 'Guide can drop'],
+  drop: [0, 40, 'Travel of the drop arm'],
   room: [0, 25, 'Room under the car'],
   guide: [2, 12, 'Guide depth'],
   axles: [52, 160, 'Between the axles'],

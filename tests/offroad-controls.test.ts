@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HILL_TYPES, OFFROAD_KEYS, OFFROAD_LIMITS, OFFROAD_CHOICES, OFFROAD_TYPES, isHill, offroadStart, validateOffroad, type OffroadSettings } from '../src/geometry/offroad.ts';
-import { offroadGround, offroadSpan, offroadStrips, type OffroadSite } from '../src/geometry/offroad-surface.ts';
-import { carNow, cleanCar, findingRows, offroadBlock, offroadChosen, offroadClash, offroadControls, offroadShown, readOffroadFields, restoredWith } from '../src/offroad-controls.ts';
+import { hasTracks, offroadGround, offroadSpan, offroadStrips, type OffroadSite } from '../src/geometry/offroad-surface.ts';
+import { stopsAbove, carNow, cleanCar, findingRows, offroadBlock, offroadChosen, offroadClash, offroadControls, offroadShown, readOffroadFields, restoredWith } from '../src/offroad-controls.ts';
 import { drawPicture, offroadCorners, PICTURE_SIZE } from '../src/offroad-look.ts';
 import { READY_CARS, driveOffroad, highestFor, judgeOffroad, siteOf, type OffroadTrack } from '../src/offroad-links.ts';
 import { sectionForField, trackInspector, trackNavigation } from '../src/inspector.ts';
@@ -53,7 +53,8 @@ test('a setting of the ground shows when it changes the ground, and only then', 
         for (const [key, value] of Object.entries(change) as [Key, unknown][]) {
           if (o[key] === value) continue;
           // Logs thicker than the banks are high are not made: thinner ones show it.
-          const moves = differs(before, { ...o, [key]: t === 'twin' ? ({ offroadSize: 3, offroadRimWidth: 1, offroadOut: 20 } as Partial<Record<Key, unknown>>)[key] ?? value : value } as OffroadSettings, at);
+          // Beside wheel tracks there is little room for a slope at the edge: a short one shows it.
+          const moves = differs(before, { ...o, [key]: hasTracks(o) && key === 'offroadRimWidth' ? 2 : t === 'twin' ? ({ offroadSize: 3, offroadRimWidth: 1, offroadOut: 20 } as Partial<Record<Key, unknown>>)[key] ?? value : value } as OffroadSettings, at);
           assert.equal(shown.has(key), moves, [k, t, radius ? 'corner' : 'straight', JSON.stringify(more), key].join(' '));
         }
       }
@@ -170,5 +171,13 @@ test('one big rise: it stays under another ground, and starts as high as your ca
   const shown = (o: Partial<OffroadSettings>) => offroadShown({ ...offroadStart('mud', 'mruts'), ...o }, straight);
   assert.ok(shown({ offroadForm: 'rise' }).has('offroadTop') && !shown({ offroadForm: 'rise' }).has('offroadWave'));
   assert.ok(!shown({}).has('offroadTop') && shown({}).has('offroadWave'));
-  assert.ok(shown({ offroadHeight: 9 }).has('offroadSlotSlope') && !shown({ offroadHeight: 18 }).has('offroadSlotSlope') && shown({ offroadHeight: 18, offroadPrint: 'flat' }).has('offroadSlotSlope'));
+  const dry = (o: Partial<OffroadSettings>) => offroadShown({ ...offroadStart('mud', 'dry'), ...o }, straight);
+  assert.ok(dry({ offroadHeight: 9 }).has('offroadSlotSlope') && !dry({ offroadHeight: 18 }).has('offroadSlotSlope') && dry({ offroadHeight: 18, offroadPrint: 'flat' }).has('offroadSlotSlope'));
+  // Wheel tracks lie level on a rise, and no water stays on it.
+  assert.ok(shown({ offroadHeight: 18 }).has('offroadSlotSlope') && shown({}).has('offroadWater') && !shown({ offroadForm: 'rise' }).has('offroadWater') && !shown({ offroadForm: 'rise' }).has('offroadRidges') && dry({ offroadForm: 'rise' }).has('offroadRidges'));
+});
+test('the page says what stops the car above the highest it manages', () => {
+  const p = piece({ ...offroadStart('dunes', 'flow'), offroadForm: 'rise' }) as never, high = highestFor(p, siteOf(p), carNow()), why = stopsAbove(p, high);
+  assert.ok(high > 3 && /guide|underside|leans|crest|steep/i.test(why), high + ': ' + why);
+  assert.equal(stopsAbove(p, 0), '');
 });

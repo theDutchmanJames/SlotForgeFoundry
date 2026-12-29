@@ -62,6 +62,20 @@ try {
   assert.ok(await page.locator('[name="offroadTop"]').first().isVisible() && !(await page.locator('[name="offroadWave"]').first().isVisible()));
   const risen = Number(await value('offroadHeight'));
   assert.ok(risen > 5 && risen < 20, 'starts at ' + risen);
+  // The travel of the drop arm stands by the height: a longer one takes higher ground.
+  const arm = page.locator('[data-offroad-size="drop"]'), manages = async () => { await page.waitForFunction(() => /should manage/.test(document.querySelector('[data-offroad-top]')!.textContent!)); return Number(/up to ([\d.]+) mm/.exec(await page.locator('[data-offroad-top]').innerText())?.[1] ?? 0); };
+  assert.equal(await arm.count(), 1);
+  const usual = await arm.inputValue();
+  await arm.fill('3');
+  await arm.press('Tab');
+  await page.waitForTimeout(400);
+  const short = await manages();
+  await arm.fill('14');
+  await arm.press('Tab');
+  await page.waitForTimeout(400);
+  assert.ok((await manages()) > short, 'a longer arm manages more than ' + short);
+  await arm.fill(usual);
+  await arm.press('Tab');
   await pick('offroadKind', 'rocky');
   assert.equal(await value('offroadForm'), 'rise');
   await pick('offroadForm', 'waves');

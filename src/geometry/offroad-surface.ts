@@ -226,22 +226,26 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
   lowest = min(lowest, highest - 0.05);
   let gain = 1;
   if (rise) grain = min(grain, skin * 0.5);
+  /** The lane the wheel tracks lie on: from here to there, measured from the slot. */
+  const tracks = hasTracks(o) && !isHill(p), inner = o.offroadTrack / 2 - LANE, outer = o.offroadTrack / 2 + LANE;
   /** How far the rise lifts the ground there, 0 to 1. */
   const lifted = (s: number, v: number, at: Spot) => {
     const slots = order ?? [...site.lanes(s)].sort((a, b) => a - b), edges = [-half, ...slots, half], left = edges[at.strip], wide = edges[at.strip + 1] - left, widest = max(...edges.slice(1).map((x, i) => x - edges[i]));
-    return riseAt(o, (s - from) / run, at.turn, (o.offroadDiff / 100) * (site.radius ? 0.5 : 1), (v - left) / wide, ridgesOn(o.offroadRidges, wide, widest), 0.34 * (noise(s / 85, at.strip * 4.3 + 0.5, o.offroadSeed + 70) - 0.5));
+    // Under wheel tracks it is level across, with shoulders beside them in place of ridges.
+    const shoulder = tracks ? 1 - 0.24 * ease((abs(at.u - o.offroadTrack / 2) - LANE) / 11) : 1;
+    return shoulder * riseAt(o, (s - from) / run, at.turn, (o.offroadDiff / 100) * (site.radius ? 0.5 : 1), (v - left) / wide, tracks ? 0 : ridgesOn(o.offroadRidges, wide, widest), 0.34 * (noise(s / 85, at.strip * 4.3 + 0.5, o.offroadSeed + 70) - 0.5));
   };
   const finish = (s: number, v: number, at: Spot, [w, relief, lies]: Shape): [number, number] => {
     const { u } = at, lift = rise ? lifted(s, v, at) : 0;
     // Water does not stay on a slope: a puddle there is wet ground.
-    const stuff = lift * swell > 0.6 && isWater(lies) ? OFFROAD_STUFF.wet + 0.3 : lies;
+    const stuff = rise && isWater(lies) ? OFFROAD_STUFF.wet + 0.3 : lies;
     const begin = s - from, rest = to - s;
     if (tray) {
       const edge = min(u - clear, half - abs(v), begin, rest);
       return edge < 2 ? [top, 0] : [OFFROAD_SKIN, stuff];
     }
     const outside = at.strip === 0 || at.strip === (order ?? site.lanes(s)).length;
-    const across = (between + (1 - between) * ease((u - clear) / 11)) * (outside ? 1 - (o.offroadFall / 100) * ease((u - clear) / 32) : 1);
+    const across = (between + (1 - between) * ease((u - clear) / (tracks ? clamp(inner - clear, 1, 11) : 11))) * (outside ? 1 - (o.offroadFall / 100) * (tracks ? ease((u - outer) / 14) : ease((u - clear) / 32)) : 1);
     let h = (clamp((w - lowest) / (highest - lowest), 0, 1) * (skin - grain) + lift * swell) * gain * across, fade = 1;
     const joint = (o.offroadJoin / 100) * skin * across;
     // Along the road: to the height all pieces share at a joint, or down to nothing.
@@ -250,15 +254,15 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
       else if (how === 'out') fade = min(fade, ease(d / min(o.offroadOut, run / 2)));
     }
     // Across: down to the slot, and to the outside of the road where no side piece stands.
-    const uneven = 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60);
+    const ragged = 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60), uneven = tracks ? min(1, ragged) : ragged;
     let side = 1;
     // The outer logs of a crossing lie near the edge: the slope there stays beside them.
-    const rim = lines ? min(o.offroadRimWidth, max(1.5, half - max(...lines.at(0).map(abs), 0) - lines.r)) : o.offroadRimWidth;
+    const rim = lines ? min(o.offroadRimWidth, max(1.5, half - max(...lines.at(0).map(abs), 0) - lines.r)) : tracks ? clamp(half - abs(at.v) + u - outer, 1, o.offroadRimWidth) : o.offroadRimWidth;
     if (o.offroadWidth === 'strip') side = ease((clear + o.offroadStrip - u) / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven)));
     else if (o.offroadRim === 'slope' && outside && !(v > 0 ? outerBank : innerBank)) side = ease((half - abs(v)) / max(0.1, rim * uneven));
     // Both sides of a slot come down to it alike. A loose part stands on one of them, and is thicker there.
     const least = at.strip === 0 || at.right ? foot : 0.2;
-    const slope = fused ? ease(((u - clear) / slotSlope) * (0.9 + 0.1 * noise(s / 9, 5, o.offroadSeed + 61))) : slotSlope ? ease(least + ((1 - least) * (u - clear)) / (slotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
+    const slope = fused ? ease(((u - clear) / slotSlope) * (0.9 + 0.1 * noise(s / 9, 5, o.offroadSeed + 61))) : slotSlope ? ease(least + ((1 - least) * (u - clear)) / (slotSlope * (0.7 + (tracks ? 0.3 : 0.6) * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
     // A deck keeps its height to its sides, and ends there.
     if (abs(at.s) < wood) { h = clamp((w - lowest) / (highest - lowest), 0, 1) * (body - grain); fade = side = 1; }
     const fine = max(0, min(relief, body * 0.5));
@@ -290,16 +294,31 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
  */
 export function slotTaper(p: OffroadInput, site: OffroadSite, top: number) {
   const o = offroadSettings(p), stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), body = max(0.1, top - OFFROAD_SKIN);
-  const foot = stands && !fused ? clamp((2.4 - OFFROAD_SKIN) / body, 0.2, 0.7) : 0.2;
-  return { foot, fused, wide: stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * body) : o.offroadSlotSlope };
+  const foot = footOf(body, !stands || fused), wide = stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * body) : o.offroadSlotSlope;
+  return { foot, fused, wide: hasTracks(o) && !isHill(p) ? min(wide, besideLane(o, site)) : wide };
 }
+/** Grounds with the tracks of wheels in them. Those lie on a level lane on top: every slope begins beside it. */
+const TRACKED: readonly string[] = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread'];
+export const hasTracks = (o: Pick<OffroadSettings, 'offroadType'>) => TRACKED.includes(o.offroadType);
+/** Half the width of that lane, and how much room there is between it and the slot for the slope down. */
+const LANE = 8.5;
+const besideLane = (o: OffroadSettings, site: OffroadSite) => max(1.5, o.offroadTrack / 2 - LANE - site.gutter - o.offroadFree);
 const lanesFixed = (site: OffroadSite) => { const a = site.lanes(-site.length / 2), b = site.lanes(0), c = site.lanes(site.length / 2); return a.every((v, i) => abs(v - b[i]) < 1e-9 && abs(v - c[i]) < 1e-9); };
 
 /**
  * Whether the loose parts of this piece print standing on their side: only where
  * they are straight, so that the edge they stand on is.
  */
-export const standsOnSide = (p: OffroadInput, site: OffroadSite) => !isMix(p) && offroadSettings(p).offroadPrint === 'side' && !site.radius && lanesFixed(site);
+export const standsOnSide = (p: OffroadInput, site: OffroadSite) => !isMix(p) && offroadSettings(p).offroadPrint === 'side' && !site.radius && lanesFixed(site) && !tooHighToStand(p, site);
+/** With wheel tracks, a high surface has no room for the slope it would need to stand on its side: it lies flat. */
+export function tooHighToStand(p: OffroadInput, site: OffroadSite) {
+  const o = offroadSettings(p);
+  if (!hasTracks(o) || isHill(p)) return false;
+  const body = offroadTop(p, site) - OFFROAD_SKIN;
+  return body * (1 - footOf(body, isFused(p))) > besideLane(o, site);
+}
+/** The share of its height that a loose part keeps beside the slot, to stand on. */
+const footOf = (body: number, fused: boolean) => (fused ? 0.2 : clamp((2.4 - OFFROAD_SKIN) / max(0.1, body), 0.2, 0.7));
 
 /** The two colours of a surface, and those of what lies on it. */
 export const OFFROAD_COLOURS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
