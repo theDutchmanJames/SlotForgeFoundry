@@ -48,6 +48,7 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
     'Track Set',
     'Track Planner',
     'Buildings',
+    'Tyres',
     'STL Edit',
     'Library',
     'Settings',

@@ -177,6 +177,19 @@ test('the tread is measured as it is made', () => {
   assert.ok(Math.abs(half(0, Math.floor(shift.across / 2)) / half(Math.ceil(shift.across / 2), shift.across) - 1) < 0.05);
 });
 
+test('the pins of a pouring box and the cores are one solid at any size', () => {
+  // Found by trying random tyres: the tips of the pins once came loose at these sizes.
+  const d = tyre({ diameter: 27.305103851996876, width: 8.648059437818853, shoulder: 1.09, grip: 8.293980995330019, rim: { diameter: 23.523085894306696, width: 7.958903043977406, groove: false }, mould: { way: 'silicone', count: 5, truing: 0.799605186469669, cut: 2.2258682321877536, wall: 7.3090598917608425, play: 0.25 } });
+  for (const way of ['silicone', 'print'] as const)
+    built({ ...d, mould: { ...d.mould, way } }, (_, all) => {
+      for (const p of all) {
+        const bits = p.solid.decompose();
+        bits.forEach((b) => b.delete());
+        assert.equal(bits.length, 1, p.name);
+      }
+    });
+});
+
 test('what cannot be made or needs care is said in words', () => {
   assert.throws(() => tyre({ diameter: 17 }), /thick on this rim/);
   assert.throws(() => tyre({ tread: { ...TREADS[1].tread, depth: 1.4 } }), /left under the grooves/);

@@ -158,7 +158,7 @@ export function buildTyreMould(wasm: Wasm, raw: TyreDesign, plate?: { width: num
         add({ id: 'cap', name: 'Rim cap', role: 'core', solid: cap.translate([...places[0], 0]), quantity: places.length, copies, apart: [0, 0, 34] });
       } else {
         const cross = own(own(own(M.cylinder(4 * cast.bore, 1.6, 1.6, 24, true)).rotate([90, 0, 0])).translate([0, 0, top - HANDLE / 2]));
-        const core = (grip: number) => { const bore = castTyre(d, grip).bore; return less(all([coreOf(bore, 0, top, 0), own(tube(pinR - 0.4, -PIN, -PIN + 0.4, pinR)), tube(pinR, -PIN + 0.4, 0.1)]), bore > 4 ? [cross] : []); };
+        const core = (grip: number) => { const bore = castTyre(d, grip).bore; return less(all([coreOf(bore, 0, top, 0), spin([[0, -PIN], [pinR - 0.4, -PIN], [pinR, -PIN + 0.4], [pinR, 0.1], [0, 0.1]])]), bore > 4 ? [cross] : []); };
         // Upside down on the plate: the handle below, the pin on top.
         add({ id: 'core', name: 'Core', role: 'core', solid: core(d.grip).translate([...places[0], 0]), quantity: places.length, copies, flip: true, apart: [0, 0, 34] });
         spares(d).forEach((grip, i) => add({ id: 'core-' + (i ? 'tighter' : 'looser'), name: 'Core, ' + grip + ' % grip', role: 'core', solid: core(grip).translate([block.x / 2 + 12 + 2.4 * cast.bore * (i + 0.5), 0, 0]), quantity: 1, flip: true, apart: [0, 0, 0] }));
@@ -167,7 +167,7 @@ export function buildTyreMould(wasm: Wasm, raw: TyreDesign, plate?: { width: num
       // Printed tyres on the pins of a box: poured round, they leave their shape and a hole that holds the core straight.
       const high = w + m.cut, cover = Math.max(5, m.wall), deep = high + SOCKET + cover, inner = { x: block.x + 2 * cover, y: block.y + 2 * cover }, wallT = 2.4;
       const lean = Math.tan((2 * Math.PI) / 180) * deep, room = own(M.hull([box(inner.x, inner.y, 0, 0.01, 3), box(inner.x + 2 * lean, inner.y + 2 * lean, deep, deep + 0.01, 3)]));
-      const pin = all([tube(cast.bore, -0.5, high + SOCKET - 0.6), tube(cast.bore, high + SOCKET - 0.6, high + SOCKET, cast.bore - 0.6)]);
+      const pin = spin([[0, -0.5], [cast.bore, -0.5], [cast.bore, high + SOCKET - 0.6], [cast.bore - 0.6, high + SOCKET], [0, high + SOCKET]]);
       const cup = all([less(box(inner.x + 2 * lean + 2 * wallT, inner.y + 2 * lean + 2 * wallT, -3, deep, 4), [room]), ...everywhere(pin)]);
       add({ id: 'box', name: 'Pouring box', role: 'box', solid: copy(cup), quantity: 1, apart: [0, 0, -16] });
       // The side that is cut off stands on the floor of the box, so the tyre itself starts above it.
@@ -176,7 +176,8 @@ export function buildTyreMould(wasm: Wasm, raw: TyreDesign, plate?: { width: num
       const base = SOCKET - 0.6, core = (grip: number) => {
         const bore = castTyre(d, grip).bore, top = base + high + HANDLE;
         // The same pin hole for every core: only what is in the tyre changes.
-        return all([coreOf(bore, base, top, base), tube(cast.bore - 0.05, 0.6, base + 0.01), tube(cast.bore - 0.65, 0, 0.61, cast.bore - 0.05)]);
+        const foot = cast.bore - 0.05;
+        return all([coreOf(bore, base, top, base), spin([[0, 0], [foot - 0.6, 0], [foot, 0.6], [foot, base + 0.05], [0, base + 0.05]])]);
       };
       const x0 = inner.x / 2 + lean + wallT + 10 + cast.bore;
       [d.grip, ...spares(d)].forEach((grip, i) => add({ id: i ? 'core-' + (i === 1 ? 'looser' : 'tighter') : 'core', name: i ? 'Core, ' + grip + ' % grip' : 'Core', role: 'core', solid: core(grip).translate([x0 + i * (2 * cast.bore + 6), 0, 0]), quantity: i ? 1 : places.length, apart: [0, 0, 0] }));
