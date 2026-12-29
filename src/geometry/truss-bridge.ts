@@ -106,7 +106,7 @@ export function trussNotes(run: BridgeRun, t: TrussSettings): string[] {
 /** The trusses in pieces that fit the plate: where they are cut, clear of the joints of the road. */
 export function trussCuts(run: BridgeRun, t: TrussSettings, plate: number): number[] {
   // Its ends are upright, so on a slope a panel is a little longer than its chords.
-  const L = run.joints.at(-1)!, sec = hypot(1, run.slope), longest = (plate - (run.high + t.depth) * (abs(run.slope) / sec)) / sec - 1, beams = beamsAt(run), out: number[] = [];
+  const L = run.joints.at(-1)!, sec = hypot(1, run.slope), longest = (plate - (run.high + t.depth) * (abs(run.slope) / sec)) / sec - 1, beams = beamsAt(run, t), out: number[] = [];
   let at = 0;
   while (L - at > longest) {
     let next = at + longest;
@@ -121,8 +121,13 @@ export function trussCuts(run: BridgeRun, t: TrussSettings, plate: number): numb
   }
   return out;
 }
-/** The middles of the beams: under the joints, and a little inwards at both ends. */
-const beamsAt = ({ joints }: Pick<BridgeRun, 'joints'>) => joints.map((x, i) => (i === 0 ? x + INSET : i === joints.length - 1 ? x - INSET : x));
+/** How far a foot reaches along the road from the middle of its pillar. */
+const footReach = (run: BridgeRun, t: TrussSettings, x: number) => t.size * 0.5 + max(8, (run.start + run.slope * x) * 0.05);
+/** The middles of the beams: under the joints; at both ends so far inwards that a foot leaves room for the support of the next piece. */
+const beamsAt = (run: BridgeRun, t: TrussSettings) => {
+  const last = run.joints.length - 1, inset = (x: number) => (t.pillar === 'none' ? INSET : max(INSET, footReach(run, t, x) + 0.5));
+  return run.joints.map((x, i) => (i === 0 ? x + inset(x) : i === last ? x - inset(x) : x));
+};
 
 function timber(s: Sheet, u0: number, u1: number, v0: number, v1: number) {
   const high = v1 - v0, post = max(4, high * 0.13), n = max(2, Math.round((u1 - u0) / (high * 1.15))), step = (u1 - u0 - post) / n;
@@ -162,7 +167,7 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, t: TrussSetting
     };
     parts.push(part);
   };
-  const beams = beamsAt(run), { stands } = pillarsOf(run, t), low = (i: number) => under(beams[i]) - abs(slope) * BEAM.half < LEAST, trussed = t.truss !== 'none';
+  const beams = beamsAt(run, t), { stands } = pillarsOf(run, t), low = (i: number) => under(beams[i]) - abs(slope) * BEAM.half < LEAST, trussed = t.truss !== 'none';
   const out = GAP + t.thick, V0 = t.place === 'above' ? -BEAM.high - 3 : -t.depth, V1 = t.place === 'above' ? H + t.depth : H;
 
   // ---- beams, and the heads that are beams too ----
@@ -189,7 +194,7 @@ export function trussBridge(work: SolidWorkshop, run: BridgeRun, t: TrussSetting
     put('head-' + n, bottom ? 'Pillar head ' + n : 'Low pillar ' + n, T.union(head, ...tenons(x)), [180, 0, 0]);
     if (!bottom) return;
     // The foot, with the first tongues.
-    const reach = t.size * 0.5 + max(8, tall * 0.05), e = 1.2, fy0 = y0 - (trussed ? 3 : 0), fy1 = y1 + (trussed ? 3 : 0);
+    const reach = footReach(run, t, x), e = 1.2, fy0 = y0 - (trussed ? 3 : 0), fy1 = y1 + (trussed ? 3 : 0);
     let foot = own(work.wasm.Manifold.hull([[x - reach, fy0], [x + reach, fy0], [x + reach, fy1], [x - reach, fy1]].flatMap(([a, b], k): Vec3[] => { const dx = k === 0 || k === 3 ? 1 : -1, dy = k < 2 ? 1 : -1; return [[a, b, 0], [a, b, FOOT - e], [a + dx * e, b + dy * e, FOOT]]; })));
     if (t.screws) foot = T.minus(foot, ...[-1, 1].flatMap((q) => [fy0 + 6, fy1 - 6].flatMap((y) => { const at: Vec2 = [x + q * (reach - 5), y]; return [cylinder(T, 1.7, -1, FOOT + 1, at), cylinder(T, 1.7, FOOT - 1.8, FOOT + 0.02, at, 3.4)]; })));
     put('foot-' + n, 'Foot ' + n, T.union(foot, ...across.map((y) => tongue(x, y, FOOT))), [0, 0, 0], false);

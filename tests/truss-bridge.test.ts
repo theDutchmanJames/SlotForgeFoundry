@@ -51,6 +51,8 @@ for (const [name, r, t] of tries)
           low.delete();
         }, true);
       });
+      // The feet stay under the bridge: the next piece has supports of its own.
+      for (const p of parts.filter((q) => /foot/.test(q.id))) { const mesh = p.solid.getMesh(); for (let i = 0; i < mesh.numVert; i++) { const x = mesh.vertProperties[i * mesh.numProp] - r.origin[0], y = mesh.vertProperties[i * mesh.numProp + 1] - r.origin[1], along = x * c + y * s; assert.ok(along > -0.01 && along < 1000.01, p.id); } }
       // Under every joint lies a head or a beam, right against the road.
       const under = parts.filter((p) => /head|beam/.test(p.id)).length, high = r.joints.filter((x) => r.start + r.slope * x > 12).length;
       if (t.truss !== 'none') assert.ok(under >= high, under + ' for ' + high);
